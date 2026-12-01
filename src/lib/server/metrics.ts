@@ -108,6 +108,24 @@ function accumulate(into: Record<string, number>, measures: Measure[], row: Row,
 }
 
 /**
+ * Content fingerprint for a record on a table with no subtables (`spec.subs.length === 0`).
+ *
+ * Several of these tables file the same real-world activity once per jurisdiction it touches
+ * — a county row and a region row are two distinct PocketBase records (different `id`s, no
+ * shared relation), not one record linked to several parents. `from_date` plus every summed
+ * field is the only thing that identifies "this is the same filing" across those copies; there
+ * is no shared key in the data (`source_jurisdiction` is never populated).
+ */
+function recordSignature(measures: Measure[], row: Row): string {
+	const parts = [str(row.from_date)];
+	for (const m of measures) {
+		if (m.sub !== undefined) continue;
+		parts.push(m.field === '*' ? '' : String(num(row[m.field])));
+	}
+	return parts.join('\u0001');
+}
+
+/**
  * Most recent snapshot date per snapshot subtable, across everything fetched.
  *
  * Chosen *within the selected year*, because the project lists hold one complete copy per
@@ -246,6 +264,27 @@ async function aggregate({
 	for (const { spec, records } of results) {
 		const yearOf = (row: Row) => (year === 'all' ? true : inYear(row, year, spec.yearRule));
 
+		// Every in-year county-tier signature for this table, so a region-tier row that is a
+		// duplicate filing of one of them (same date, same summed values) can be told apart
+		// from a region-only filing that has no county twin. Built once per table, not per
+		// record, since it doesn't depend on which record is currently being visited.
+		//
+		// Skipped when every measure is a bare "*" count: `from_date` would then be the whole
+		// signature, and distinct real records (e.g. one plan per county, all opened on the
+		// same program-cycle date) legitimately share a date — collapsing those would undercount
+		// instead of fixing the overcount.
+		const canDedupeByContent = spec.measures.some((m) => m.field !== '*');
+		const countySignatures = new Set<string>();
+		if (!spec.subs.length && canDedupeByContent) {
+			for (const rec of records) {
+				const juris = rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined;
+				if (!juris?.jurisdiction_id?.startsWith('CNTY_')) continue;
+				const v = spec.noDates ? true : yearOf(rec);
+				if (v !== true) continue;
+				countySignatures.add(recordSignature(spec.measures, rec));
+			}
+		}
+
 		for (const rec of records) {
 			const juris = rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined;
 			const row = juris?.jurisdiction_id ? rows.get(juris.jurisdiction_id) : undefined;
@@ -257,8 +296,15 @@ async function aggregate({
 				if (v === 'undated') undated++;
 				if (v === true) {
 					if (row) accumulate(row.measures, spec.measures, rec, undefined);
+					// A region-tier row whose content matches an in-year county row is the same
+					// filing re-tagged to the region, not additional activity — counting both
+					// in the total would double it (see recordSignature doc comment above).
+					const isRegionDuplicate =
+						canDedupeByContent &&
+						juris?.jurisdiction_id === REGION &&
+						countySignatures.has(recordSignature(spec.measures, rec));
 					const k = `${spec.table}|${str(rec.id)}`;
-					if (!seen.has(k)) {
+					if (!seen.has(k) && !isRegionDuplicate) {
 						seen.add(k);
 						accumulate(total.measures, spec.measures, rec, undefined);
 					}

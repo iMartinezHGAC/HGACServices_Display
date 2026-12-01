@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** Resolves a lucide icon by the `icon` name on a Program in $lib/data/measures.ts. */
 	import {
-		Award, Baby, Briefcase, Building2, CircleDollarSign, ClipboardList, CloudLightning,
+		Award, Baby, Bike, Briefcase, Building2, CircleDollarSign, ClipboardList, CloudLightning,
 		Droplets, GraduationCap, HeartHandshake, Leaf, Map, Mountain, Network, PhoneCall,
 		Recycle, Route, Scale, ShieldCheck, ShoppingCart, Trash2, TrendingUp, Truck, Users,
 		Utensils, Waves, type LucideProps
@@ -9,7 +9,7 @@
 	import type { Component } from 'svelte';
 
 	const ICONS: Record<string, Component<LucideProps>> = {
-		Award, Baby, Briefcase, Building2, CircleDollarSign, ClipboardList, CloudLightning,
+		Award, Baby, Bike, Briefcase, Building2, CircleDollarSign, ClipboardList, CloudLightning,
 		Droplets, GraduationCap, HeartHandshake, Leaf, Map, Mountain, Network, PhoneCall,
 		Recycle, Route, Scale, ShieldCheck, ShoppingCart, Trash2, TrendingUp, Truck, Users,
 		Utensils, Waves

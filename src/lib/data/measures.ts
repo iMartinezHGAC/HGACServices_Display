@@ -181,6 +181,67 @@ export const PROGRAMS: Program[] = [
 		]
 	},
 	{
+		id: 'ratp',
+		name: 'Regional & Active Transportation Plans',
+		category: 'transportation',
+		icon: 'Bike',
+		summary: 'Regional active-transportation plans, Safe Routes to School, and local ped/bike plans.',
+		table: '39_ratp',
+		measures: [
+			{
+				id: 'ratp_count',
+				label: 'Regional active transportation plans',
+				unit: 'count',
+				role: 'activity',
+				sub: 'regional_active_transportation_plans',
+				field: '*'
+			},
+			{
+				id: 'ratp_usd',
+				label: 'Regional active transportation plan budgets',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'regional_active_transportation_plans',
+				field: 'project_budget',
+				note: 'New program, not yet confirmed against TIP/RTP — not added to totals'
+			},
+			{
+				id: 'srts_count',
+				label: 'Safe Routes to School projects',
+				unit: 'count',
+				role: 'activity',
+				sub: 'safe_routes_to_school',
+				field: '*'
+			},
+			{
+				id: 'srts_usd',
+				label: 'Safe Routes to School project budgets',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'safe_routes_to_school',
+				field: 'project_budget',
+				note: 'New program, not yet confirmed against TIP/RTP — not added to totals'
+			},
+			{
+				id: 'pblp_count',
+				label: 'Pedestrian & bicycle local plans',
+				unit: 'count',
+				role: 'activity',
+				sub: 'ped_bike_local_plans',
+				field: '*'
+			},
+			{
+				id: 'pblp_usd',
+				label: 'Pedestrian & bicycle local plan budgets',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'ped_bike_local_plans',
+				field: 'plan_budget',
+				note: 'New program, not yet confirmed against TIP/RTP — not added to totals'
+			}
+		]
+	},
+	{
 		id: 'tow',
 		name: 'Regional Incident Management (Tow and Go)',
 		category: 'transportation',
