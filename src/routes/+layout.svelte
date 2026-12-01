@@ -5,6 +5,13 @@
 	import '@fontsource-variable/fraunces';
 	import '@fontsource/patua-one';
 	import '@fontsource/metropolis';
+	// v2 Regional Report design system (see $lib/ui)
+	import '@fontsource/inter/latin-400.css';
+	import '@fontsource/inter/latin-500.css';
+	import '@fontsource/inter/latin-600.css';
+	import '@fontsource/jost/latin-500.css';
+	import '@fontsource/jost/latin-600.css';
+	import '@fontsource/jost/latin-700.css';
 	import Splash from './components/splash.svelte';
 	import type { LayoutData } from './$types';
 	import type { Snippet } from 'svelte';

@@ -22,6 +22,72 @@
 @theme {
   --font-sans: Arial, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-gothic: "URW Gothic", sans-serif;
+
+  /* ── v2 Regional Report design system (H-GAC Quick Style Reference, 2022) ──
+     Additive: the legacy pages keep --color-hgac-slate etc. from tailwind.config.ts.
+     These add the v2 names (navy/teal) plus the ink/surface ramps the new UI primitives
+     and the region map are built on. Both schemes resolve to the same brand hues. */
+  --font-display: "Jost", Futura, Inter, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+
+  --color-hgac-red: #c6093b;
+  --color-hgac-navy: #002f47;
+  --color-hgac-blue: #025773;
+  --color-hgac-teal: #25b5af;
+  --color-hgac-green: #7ab66f;
+  --color-hgac-orange: #ef9021;
+  --color-hgac-gray: #b4b4b4;
+
+  --color-ink: #0f2533;
+  --color-ink-muted: #5b6b78;
+  --color-ink-faint: #8a98a4;
+
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4f7f9;
+  --color-surface-line: #e3e9ee;
+
+  --radius-card: 10px;
+  --shadow-card: 0 1px 2px rgba(0, 47, 71, 0.04), 0 1px 3px rgba(0, 47, 71, 0.06);
+}
+
+/* Shared classes for the v2 UI primitives in $lib/ui. */
+@layer components {
+  .section-title {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-hgac-navy);
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* MapLibre popup/attribution styling for the region map. */
+/* Indeterminate progress for the sticky filter bar, while a selection is being aggregated. */
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* The map popup is read-only, so it must not sit between the pointer and the shape it
+   describes — otherwise hovering an area swallows the click that would select it. */
+.maplibregl-popup {
+  pointer-events: none;
+}
+.maplibregl-popup-content {
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 6px 20px rgba(0, 47, 71, 0.15);
+  pointer-events: none;
+}
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
 }
 
 /* ───────────────────────────── Print / Save as PDF ─────────────────────────────

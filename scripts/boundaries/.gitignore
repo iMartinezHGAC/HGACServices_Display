@@ -1,0 +1,4 @@
+census_raw/
+parents_from_shapes.json
+shares.json
+__pycache__/
