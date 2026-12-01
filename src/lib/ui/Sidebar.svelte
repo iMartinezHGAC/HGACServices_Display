@@ -8,6 +8,7 @@
 		BarChart3,
 		FileWarning,
 		LayoutDashboard,
+		LayoutGrid,
 		Map,
 		SquareStack,
 		type LucideProps
@@ -33,6 +34,7 @@
 		{ href: 'overview', label: 'Executive Overview', icon: LayoutDashboard },
 		{ href: 'map', label: 'Regional Map', icon: Map },
 		{ href: 'programs', label: 'Program Investment', icon: BarChart3 },
+		{ href: 'portfolio', label: 'Service Portfolio', icon: LayoutGrid },
 		{ href: 'areas', label: 'Areas & Counties', icon: SquareStack },
 		{ href: 'notes', label: 'Data Notes', icon: FileWarning }
 	];

@@ -139,6 +139,12 @@
     animation: none !important;
   }
 
+  /* Controls that only make sense on screen: filter bars, mode toggles, the sidebar, the
+     program drawer. The v2 components have always marked these up, but the rule was missing. */
+  .no-print {
+    display: none !important;
+  }
+
   [data-print-reset] {
     position: static !important;
     inset: auto !important;

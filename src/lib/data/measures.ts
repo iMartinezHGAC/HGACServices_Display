@@ -29,15 +29,20 @@ export type CategoryId =
 	| 'economic'
 	| 'enterprise';
 
-export const CATEGORIES: Record<CategoryId, { name: string; color: string }> = {
-	transportation: { name: 'Transportation & Mobility', color: '#025773' },
-	environmental: { name: 'Environmental', color: '#4f9a45' },
-	community: { name: 'Community Planning', color: '#1c9a95' },
-	publicSafety: { name: 'Public Safety', color: '#c6093b' },
-	aging: { name: 'Aging & Disability', color: '#d97c0f' },
-	workforce: { name: 'Workforce Development', color: '#3b6f8c' },
-	economic: { name: 'Economic Development', color: '#6b7f8e' },
-	enterprise: { name: 'Cooperative Purchasing', color: '#002f47' }
+/**
+ * `tab` is the legacy per-jurisdiction route segment (`/[uuid]/<tab>`), which is also the
+ * `dashboard_tabs.tab_name` those pages filter on — it links a portfolio card through to the
+ * record-level detail behind its figures.
+ */
+export const CATEGORIES: Record<CategoryId, { name: string; color: string; tab: string }> = {
+	transportation: { name: 'Transportation & Mobility', color: '#025773', tab: 'transportation' },
+	environmental: { name: 'Environmental', color: '#4f9a45', tab: 'environmental' },
+	community: { name: 'Community Planning', color: '#1c9a95', tab: 'community_services' },
+	publicSafety: { name: 'Public Safety', color: '#c6093b', tab: 'public_safety' },
+	aging: { name: 'Aging & Disability', color: '#d97c0f', tab: 'aging_and_disability' },
+	workforce: { name: 'Workforce Development', color: '#3b6f8c', tab: 'workforce' },
+	economic: { name: 'Economic Development', color: '#6b7f8e', tab: 'economic_development' },
+	enterprise: { name: 'Cooperative Purchasing', color: '#002f47', tab: 'enterprise_solutions' }
 };
 
 export interface Measure {

@@ -14,14 +14,18 @@
 	import AreasInCounty from '$lib/regional/AreasInCounty.svelte';
 	import DataNotes from '$lib/regional/DataNotes.svelte';
 	import KpiRow from '$lib/regional/KpiRow.svelte';
+	import Portfolio from '$lib/regional/Portfolio.svelte';
 	import ProgramRanking from '$lib/regional/ProgramRanking.svelte';
 	import { CATEGORIES, PROGRAMS } from '$lib/data/measures';
 	import { REGION, geoTypeLabel, isCounty, parentCounties } from '$lib/data/geography';
 	import type { AreaRow } from '$lib/data/metricsTypes';
 	import { Button, Card, ExportMenu, GeoPicker, Select, Sidebar, compact } from '$lib/ui';
+	import { jurisState } from '../../state/jurisState.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const juris = jurisState();
 
 	const metrics = $derived(data.metrics);
 	const counties = $derived(metrics?.counties ?? []);
@@ -36,6 +40,21 @@
 			? '13-County Region'
 			: (areas.find((a) => a.jurisdiction_id === data.scope)?.name ?? data.scope)
 	);
+
+	/** The selected area's PocketBase record id, for links into the legacy `/[uuid]/<tab>` pages. */
+	const scopeId = $derived(areas.find((a) => a.jurisdiction_id === data.scope)?.id ?? '');
+
+	/**
+	 * Those legacy pages take their header name and logo from a cookie the selector writes, not
+	 * from the uuid in the URL — so a link straight into one would read as whichever area was
+	 * last picked there while showing this area's figures. Hand them the area in view first.
+	 */
+	function handOffToLegacy() {
+		const area = areas.find((a) => a.jurisdiction_id === data.scope);
+		if (!area) return;
+		juris.clearUUID(); // drops the previously selected area's logo
+		juris.setJurisdiction({ collectionId: '', collectionName: 'jurisdictions', ...area });
+	}
 
 	const yearOptions = $derived([
 		...data.years.map((y: number) => ({
@@ -231,6 +250,18 @@
 					<ProgramRanking row={scopeRow} onPick={setProgram} />
 				</div>
 			</div>
+
+			<Portfolio
+				row={scopeRow}
+				prior={data.prior}
+				year={data.year}
+				priorYear={data.priorYear}
+				{scopeName}
+				{scopeId}
+				program={data.program}
+				onPick={setProgram}
+				onLegacyLink={handOffToLegacy}
+			/>
 
 			{#if data.county}
 				<AreasInCounty
