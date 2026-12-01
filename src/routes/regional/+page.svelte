@@ -89,7 +89,7 @@
 		goto(`?${q}`, { keepFocus: true, noScroll: true });
 	}
 
-	const setYear = (v: string) => setParams({ year: v === '2026' ? null : v });
+	const setYear = (v: string) => setParams({ year: v === String(data.defaultYear) ? null : v });
 	const setProgram = (v: string) => setParams({ program: v === 'all' ? null : v });
 	const setScope = (v: string) => setParams({ scope: v === REGION ? null : v });
 	const reset = () => setParams({ scope: null, program: null });

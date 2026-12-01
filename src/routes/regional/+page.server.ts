@@ -83,6 +83,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			areasInCounty,
 			years: YEARS,
 			currentYear: CURRENT_YEAR,
+			defaultYear: DEFAULT_YEAR,
 			withData: wantsWithData ? await getAreasWithData(locals.pb).catch(() => null) : null
 		};
 	} catch (error) {
@@ -98,6 +99,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			areasInCounty: [],
 			years: YEARS,
 			currentYear: CURRENT_YEAR,
+			defaultYear: DEFAULT_YEAR,
 			withData: null,
 			error: error instanceof Error ? error.message : 'Unknown error'
 		};
