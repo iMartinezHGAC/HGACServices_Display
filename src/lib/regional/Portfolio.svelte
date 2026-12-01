@@ -8,7 +8,9 @@
 	 * at least one record matched — so `m.id in row.measures` carries the same meaning and is
 	 * what decides between a number and "Not reported".
 	 */
-	import { ArrowDownRight, ArrowRight, ArrowUpRight, ExternalLink, X } from '@lucide/svelte';
+	import { flip } from 'svelte/animate';
+	import { fade, scale } from 'svelte/transition';
+	import { ArrowDownRight, ArrowRight, ArrowUpRight, Minimize2 } from '@lucide/svelte';
 	import {
 		CATEGORIES,
 		PROGRAMS,
@@ -44,7 +46,18 @@
 	} = $props();
 
 	let cat = $state<CategoryId | 'all'>('all');
-	let open = $state<Program | null>(null);
+	/** Program id currently expanded to fill a 2x2 block of the grid (mockup only). */
+	let expandedId = $state<string | null>(null);
+
+	/** Deterministic-looking dummy series so the mock chart doesn't reshuffle on every render. */
+	function dummySeries(seed: string, n: number, min: number, max: number): number[] {
+		let h = 0;
+		for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+		return Array.from({ length: n }, (_, i) => {
+			h = (h * 1103515245 + 12345 + i) >>> 0;
+			return min + (h % 1000) / 1000 * (max - min);
+		});
+	}
 
 	const yearLabel = $derived(year === 'all' ? 'All dates' : String(year));
 
@@ -90,10 +103,10 @@
 		return c !== null && isFinite(c) ? c : null;
 	}
 
-	const close = () => (open = null);
+	const closeExpanded = () => (expandedId = null);
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && closeExpanded()} />
 
 <section id="portfolio" class="space-y-3">
 	<div class="flex flex-wrap items-end justify-between gap-3">
@@ -131,191 +144,176 @@
 			{#each shown as p (p.id)}
 				{@const color = CATEGORIES[p.category].color}
 				{@const current = row.programs.includes(p.id)}
-				<Card class="flex flex-col overflow-hidden" data-print-avoid>
-					<div class="h-1" style="background: {color}"></div>
-					<div class="flex flex-1 flex-col p-4">
-						<div class="flex items-start gap-3">
-							<span
-								class="flex size-9 shrink-0 items-center justify-center rounded-lg"
-								style="background: {color}16; color: {color}"
-							>
-								<ProgramIcon name={p.icon} size={18} strokeWidth={1.75} />
-							</span>
-							<div class="min-w-0">
-								<h3 class="font-display text-hgac-navy text-[14.5px] leading-snug font-semibold">
-									{p.name}
-								</h3>
-								<div class="text-ink-faint text-[11.5px]">{CATEGORIES[p.category].name}</div>
-							</div>
-						</div>
+				{@const isExpanded = expandedId === p.id}
+				<div
+					animate:flip={{ duration: 350 }}
+					class="transition-[grid-column,grid-row] duration-300 ease-in-out {isExpanded
+						? 'col-span-1 row-span-1 sm:col-span-2 sm:row-span-2 z-10'
+						: ''}"
+				>
+					<Card
+						class="flex h-full flex-col overflow-hidden {isExpanded ? 'shadow-xl ring-1 ring-black/5' : ''}"
+						data-print-avoid
+					>
+						<div class="h-1" style="background: {color}"></div>
 
-						<div class="mt-3 grid grid-cols-2 gap-3">
-							{#each face(p) as m (m.id)}
-								{@const pct = change(m)}
-								<div>
-									<div
-										class="tabular font-display text-ink text-[20px] leading-none font-semibold"
-										title={reported(row, m) ? full(valueOf(row, m), m.unit) : 'Not reported'}
+						{#if !isExpanded}
+							<div class="flex flex-1 flex-col p-4">
+								<div class="flex items-start gap-3">
+									<span
+										class="flex size-9 shrink-0 items-center justify-center rounded-lg"
+										style="background: {color}16; color: {color}"
 									>
-										{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
+										<ProgramIcon name={p.icon} size={18} strokeWidth={1.75} />
+									</span>
+									<div class="min-w-0">
+										<h3 class="font-display text-hgac-navy text-[14.5px] leading-snug font-semibold">
+											{p.name}
+										</h3>
+										<div class="text-ink-faint text-[11.5px]">{CATEGORIES[p.category].name}</div>
 									</div>
-									<div class="text-ink-muted mt-1 text-[11.5px] leading-tight">{m.label}</div>
-									{#if pct !== null}
-										{@const up = pct >= 0}
-										{@const Arrow = up ? ArrowUpRight : ArrowDownRight}
-										<div class="mt-1">
-											<Badge tone={up ? 'up' : 'down'}>
-												<Arrow size={11} />
-												{Math.abs(pct).toFixed(0)}%
-											</Badge>
-										</div>
-									{/if}
 								</div>
-							{/each}
-						</div>
 
-						<p class="text-ink-muted mt-3 text-[12.5px] leading-snug">{p.summary}</p>
+								<div class="mt-3 grid grid-cols-2 gap-3">
+									{#each face(p) as m (m.id)}
+										{@const pct = change(m)}
+										<div>
+											<div
+												class="tabular font-display text-ink text-[20px] leading-none font-semibold"
+												title={reported(row, m) ? full(valueOf(row, m), m.unit) : 'Not reported'}
+											>
+												{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
+											</div>
+											<div class="text-ink-muted mt-1 text-[11.5px] leading-tight">{m.label}</div>
+											{#if pct !== null}
+												{@const up = pct >= 0}
+												{@const Arrow = up ? ArrowUpRight : ArrowDownRight}
+												<div class="mt-1">
+													<Badge tone={up ? 'up' : 'down'}>
+														<Arrow size={11} />
+														{Math.abs(pct).toFixed(0)}%
+													</Badge>
+												</div>
+											{/if}
+										</div>
+									{/each}
+								</div>
 
-						{#if !current}
-							<div class="mt-3">
-								<Badge tone="neutral">
-									{year === 'all' ? 'No data reported' : `No ${year} data yet`}
-								</Badge>
+								<p class="text-ink-muted mt-3 text-[12.5px] leading-snug">{p.summary}</p>
+
+								{#if !current}
+									<div class="mt-3">
+										<Badge tone="neutral">
+											{year === 'all' ? 'No data reported' : `No ${year} data yet`}
+										</Badge>
+									</div>
+								{/if}
+
+								<div
+									class="border-surface-line mt-auto flex items-center justify-between gap-2 border-t pt-2.5"
+								>
+									<button
+										type="button"
+										class="no-print text-ink-muted hover:text-hgac-blue cursor-pointer text-[12px]"
+										onclick={() => onPick?.(program === p.id ? 'all' : p.id)}
+									>
+										{program === p.id ? 'Clear filter' : 'Filter dashboard'}
+									</button>
+									<button
+										type="button"
+										class="text-hgac-blue no-print inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium hover:underline"
+										onclick={() => (expandedId = p.id)}
+									>
+										View details <ArrowRight size={13} />
+									</button>
+								</div>
+							</div>
+						{:else}
+							{@const bars = dummySeries(p.id + 'bars', 7, 15, 100)}
+							{@const line = dummySeries(p.id + 'line', 8, 10, 90)}
+							<div class="flex h-full flex-col p-5" transition:fade={{ duration: 150 }}>
+								<div class="flex items-start justify-between gap-4">
+									<div class="flex items-center gap-3">
+										<span
+											class="flex size-11 shrink-0 items-center justify-center rounded-lg"
+											style="background: {color}16; color: {color}"
+										>
+											<ProgramIcon name={p.icon} size={21} strokeWidth={1.75} />
+										</span>
+										<div class="min-w-0">
+											<h3 class="font-display text-hgac-navy text-lg font-semibold">{p.name}</h3>
+											<div class="text-ink-faint text-[12px]">
+												{CATEGORIES[p.category].name} · {scopeName} · {yearLabel}
+											</div>
+										</div>
+									</div>
+									<button
+										type="button"
+										class="text-ink-muted hover:bg-surface-subtle no-print inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-surface-line px-2.5 py-1.5 text-[12.5px] font-medium"
+										onclick={() => (expandedId = null)}
+									>
+										<Minimize2 size={13} />
+										Shrink
+									</button>
+								</div>
+
+								<div
+									class="mt-4 grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2"
+									in:scale={{ start: 0.97, duration: 200, delay: 60 }}
+								>
+									<!-- Mock stat row -->
+									<div class="bg-surface-subtle rounded-lg p-4 sm:col-span-2">
+										<div class="grid grid-cols-3 gap-4 text-center">
+											{#each face(p) as m (m.id)}
+												<div>
+													<div class="tabular font-display text-ink text-[22px] font-semibold">
+														{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
+													</div>
+													<div class="text-ink-muted mt-0.5 text-[11.5px]">{m.label}</div>
+												</div>
+											{/each}
+											<div>
+												<div class="tabular font-display text-ink text-[22px] font-semibold">
+													{Math.round(bars.reduce((a, b) => a + b, 0))}
+												</div>
+												<div class="text-ink-muted mt-0.5 text-[11.5px]">Mock composite index</div>
+											</div>
+										</div>
+									</div>
+
+									<!-- Mock bar chart -->
+									<div class="bg-surface-subtle flex h-36 items-end gap-2 rounded-lg p-4">
+										{#each bars as h, i (i)}
+											<div
+												class="flex-1 rounded-t"
+												style="height: {h}%; background: {color}; opacity: {0.45 + (i / bars.length) * 0.5}"
+											></div>
+										{/each}
+									</div>
+
+									<!-- Mock line chart -->
+									<div class="bg-surface-subtle h-36 rounded-lg p-4">
+										<svg viewBox="0 0 100 40" class="h-full w-full" preserveAspectRatio="none">
+											<polyline
+												points={line
+													.map((v, i) => `${(i / (line.length - 1)) * 100},${40 - (v / 100) * 40}`)
+													.join(' ')}
+												fill="none"
+												stroke={color}
+												stroke-width="2"
+											/>
+										</svg>
+									</div>
+								</div>
+
+								<p class="text-ink-faint mt-3 text-[11px] leading-snug">
+									Mockup only — chart data above is illustrative, not drawn from H-GAC records.
+								</p>
 							</div>
 						{/if}
-
-						<div
-							class="border-surface-line mt-auto flex items-center justify-between gap-2 border-t pt-2.5"
-						>
-							<button
-								type="button"
-								class="no-print text-ink-muted hover:text-hgac-blue cursor-pointer text-[12px]"
-								onclick={() => onPick?.(program === p.id ? 'all' : p.id)}
-							>
-								{program === p.id ? 'Clear filter' : 'Filter dashboard'}
-							</button>
-							<button
-								type="button"
-								class="text-hgac-blue no-print inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium hover:underline"
-								onclick={() => (open = p)}
-							>
-								View details <ArrowRight size={13} />
-							</button>
-						</div>
-					</div>
-				</Card>
+					</Card>
+				</div>
 			{/each}
 		</div>
 	{/if}
 </section>
-
-{#if open}
-	{@const p = open}
-	{@const color = CATEGORIES[p.category].color}
-	<div class="no-print fixed inset-0 z-50 flex justify-end">
-		<!-- A real button, so the backdrop closes on click and on Enter/Space like any control. -->
-		<button
-			type="button"
-			aria-label="Close {p.name} details"
-			class="bg-hgac-navy/30 absolute inset-0 cursor-default"
-			onclick={close}
-		></button>
-		<div
-			role="dialog"
-			aria-modal="true"
-			aria-label={p.name}
-			class="relative h-full w-full max-w-[520px] overflow-y-auto bg-white p-6 shadow-2xl"
-		>
-			<div class="flex items-start justify-between gap-4">
-				<div class="flex items-center gap-3">
-					<span
-						class="flex size-11 items-center justify-center rounded-lg"
-						style="background: {color}16; color: {color}"
-					>
-						<ProgramIcon name={p.icon} size={21} strokeWidth={1.75} />
-					</span>
-					<div>
-						<div class="text-ink-muted text-[12px]">{CATEGORIES[p.category].name}</div>
-						<h3 class="font-display text-hgac-navy text-lg font-semibold">{p.name}</h3>
-					</div>
-				</div>
-				<button
-					type="button"
-					onclick={close}
-					class="text-ink-muted hover:bg-surface-subtle cursor-pointer rounded-md p-1"
-					aria-label="Close"
-				>
-					<X size={18} />
-				</button>
-			</div>
-
-			<p class="text-ink-muted mt-3 text-sm">{p.summary}</p>
-			<div class="text-ink-faint mt-1 text-[12px]">{scopeName} · {yearLabel}</div>
-
-			<table class="mt-5 w-full text-sm">
-				<thead>
-					<tr
-						class="border-surface-line text-ink-faint border-b text-left text-[11px] tracking-wide uppercase"
-					>
-						<th class="py-2 font-semibold">Measure</th>
-						<th class="py-2 text-right font-semibold">{yearLabel}</th>
-						{#if priorYear !== null}
-							<th class="py-2 text-right font-semibold">{priorYear}</th>
-						{/if}
-					</tr>
-				</thead>
-				<tbody>
-					{#each p.measures as m (m.id)}
-						<tr class="border-surface-line/70 border-b align-top">
-							<td class="py-2.5 pr-3">
-								<div class="text-ink font-medium">{m.label}</div>
-								{#if m.note}
-									<div class="text-ink-faint mt-0.5 text-[11.5px]">{m.note}</div>
-								{/if}
-								{#if m.role === 'reference' && !m.note}
-									<div class="text-ink-faint mt-0.5 text-[11.5px]">
-										Overlaps another total — never added up.
-									</div>
-								{/if}
-							</td>
-							<td class="tabular py-2.5 text-right">
-								{#if reported(row, m)}
-									{full(valueOf(row, m), m.unit)}
-								{:else}
-									<span class="text-ink-faint">Not reported</span>
-								{/if}
-							</td>
-							{#if priorYear !== null}
-								<td class="tabular py-2.5 text-right">
-									{#if reported(prior, m)}
-										{full(valueOf(prior, m), m.unit)}
-									{:else}
-										<span class="text-ink-faint">{prior ? 'Not reported' : 'n/a'}</span>
-									{/if}
-								</td>
-							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-
-			{#if scopeId}
-				<!-- The legacy per-jurisdiction tab for this service area, which carries the
-				     record-level detail behind these figures. -->
-				<a
-					href="/{scopeId}/{CATEGORIES[p.category].tab}"
-					onclick={() => onLegacyLink?.()}
-					class="text-hgac-blue mt-5 inline-flex items-center gap-1.5 text-sm font-medium hover:underline"
-				>
-					Open {CATEGORIES[p.category].name} for {scopeName}
-					<ExternalLink size={13} />
-				</a>
-			{/if}
-
-			<p class="text-ink-faint mt-4 text-[11.5px]">
-				Source: H-GAC program records in the Services Dashboard, counted once per record for this
-				area. Verify with program staff before publishing.
-			</p>
-		</div>
-	</div>
-{/if}
