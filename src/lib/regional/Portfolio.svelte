@@ -8,7 +8,7 @@
 	 * at least one record matched — so `m.id in row.measures` carries the same meaning and is
 	 * what decides between a number and "Not reported".
 	 */
-	import { ArrowRight, ExternalLink, X } from '@lucide/svelte';
+	import { ArrowDownRight, ArrowRight, ArrowUpRight, ExternalLink, X } from '@lucide/svelte';
 	import {
 		CATEGORIES,
 		PROGRAMS,
@@ -161,9 +161,11 @@
 									</div>
 									<div class="text-ink-muted mt-1 text-[11.5px] leading-tight">{m.label}</div>
 									{#if pct !== null}
+										{@const up = pct >= 0}
+										{@const Arrow = up ? ArrowUpRight : ArrowDownRight}
 										<div class="mt-1">
-											<Badge tone={pct >= 0 ? 'up' : 'down'}>
-												{pct >= 0 ? '▲' : '▼'}
+											<Badge tone={up ? 'up' : 'down'}>
+												<Arrow size={11} />
 												{Math.abs(pct).toFixed(0)}%
 											</Badge>
 										</div>
