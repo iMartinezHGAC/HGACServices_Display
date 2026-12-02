@@ -150,3 +150,11 @@
 		</Card>
 	{/each}
 </div>
+
+{#if row.estimated?.length}
+	<p class="text-ink-faint mt-2 text-[11.5px]">
+		Includes {row.estimated.length} population-weighted estimate{row.estimated.length === 1
+			? ''
+			: 's'} for programs this area did not file itself. See the cards marked “Estimated”.
+	</p>
+{/if}

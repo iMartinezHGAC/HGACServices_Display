@@ -24,6 +24,11 @@ export interface AreaRow {
 	planned: number;
 	/** program ids that reported any non-zero measure for this area */
 	programs: string[];
+	/**
+	 * Program ids whose figures here include a population-weighted estimate apportioned from
+	 * overlapping jurisdictions (see `weighted_data.go`). These are not rows the area filed.
+	 */
+	estimated?: string[];
 }
 
 export interface AreaRef {

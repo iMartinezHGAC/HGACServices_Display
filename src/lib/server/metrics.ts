@@ -166,7 +166,8 @@ function emptyRow(key: string, id: string, name: string): AreaRow {
 		funding: 0,
 		people: 0,
 		planned: 0,
-		programs: []
+		programs: [],
+		estimated: []
 	};
 }
 
@@ -207,6 +208,11 @@ interface AggregateResult {
 	rows: Map<string, AreaRow>;
 	/** Every record counted once, whichever jurisdictions filed it. */
 	total: AreaRow;
+	/**
+	 * Per area, the program tables that have at least one row filed under it — regardless of
+	 * year. Used to decide whether the weighted fallback may supply an estimate.
+	 */
+	tablesByArea: Map<string, Set<string>>;
 	failed: string[];
 	undated: number;
 }
@@ -257,6 +263,7 @@ async function aggregate({
 	const rows = new Map<string, AreaRow>(
 		areas.map((a) => [a.jurisdiction_id, emptyRow(a.jurisdiction_id, a.id, a.name)])
 	);
+	const tablesByArea = new Map<string, Set<string>>();
 	const total = emptyRow('__total__', '', 'Total');
 	const seen = new Set<string>();
 	let undated = 0;
@@ -288,6 +295,14 @@ async function aggregate({
 		for (const rec of records) {
 			const juris = rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined;
 			const row = juris?.jurisdiction_id ? rows.get(juris.jurisdiction_id) : undefined;
+
+			// Remember that this table filed something for the area, even if the record falls
+			// outside the selected year. The weighted fallback must only fill a real gap.
+			if (row) {
+				const tables = tablesByArea.get(row.key) ?? new Set<string>();
+				tables.add(spec.table);
+				tablesByArea.set(row.key, tables);
+			}
 
 			// Fields on the program's own collection. A table whose dates live on its subtables
 			// (spec.subs non-empty) is filtered by those rows instead, not by the parent.
@@ -335,7 +350,7 @@ async function aggregate({
 
 	for (const row of rows.values()) finalize(row, programs);
 	finalize(total, programs);
-	return { rows, total, failed, undated };
+	return { rows, total, failed, undated, tablesByArea };
 }
 
 /* ──────────────────────────────── public API ──────────────────────────────── */
@@ -351,6 +366,92 @@ function cached<T>(key: string, build: () => Promise<T>): Promise<T> {
 		if (cache.size > 40) cache.delete(cache.keys().next().value as string);
 		return data;
 	});
+}
+
+type WeightedRow = Row & { _estimated?: boolean };
+
+/**
+ * Rows from `/api/collections/{table}/weighted/{area}`: the area's own filings plus rows from
+ * overlapping jurisdictions whose `split_*` metrics have already been apportioned by weight.
+ * The endpoint intentionally returns flat rows, so only measures on the collection itself can
+ * be estimated — the catalog marks those programs with `weighted: true`.
+ */
+async function fetchWeightedRecords(
+	pb: PocketBase,
+	table: string,
+	areaId: string
+): Promise<WeightedRow[]> {
+	const url = pb.buildURL(
+		`/api/collections/${encodeURIComponent(table)}/weighted/${encodeURIComponent(areaId)}`
+	);
+	try {
+		const res = await fetch(url);
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		const body = (await res.json()) as { records?: WeightedRow[] };
+		return Array.isArray(body.records) ? body.records : [];
+	} catch (err) {
+		console.error(`metrics: weighted fallback failed for ${table}/${areaId}`, err);
+		return [];
+	}
+}
+
+/**
+ * Fills a scope row that has no direct rows for a weighted program. This mirrors the legacy
+ * page loaders: the estimate is only used when the area filed nothing at all for that table,
+ * and the returned records are filtered to the same year as the rest of the page.
+ *
+ * The caller passes a copy of the row, so cached aggregates are never mutated.
+ */
+async function applyWeightedEstimates({
+	pb,
+	area,
+	row,
+	programs,
+	year,
+	directTables
+}: {
+	pb: PocketBase;
+	area: { id: string; jurisdiction_id: string; name: string };
+	row: AreaRow;
+	programs: Program[];
+	year: YearFilter;
+	directTables: Set<string>;
+}): Promise<{ undated: number }> {
+	const specs = sourceTables(programs).filter(
+		(spec) =>
+			programs.find((p) => p.id === spec.programId)?.weighted === true &&
+			!directTables.has(spec.table) &&
+			spec.measures.every((m) => !m.sub)
+	);
+	if (!specs.length) return { undated: 0 };
+
+	const results = await Promise.all(
+		specs.map(async (spec) => ({
+			spec,
+			records: await cached(`weighted|${spec.table}|${area.id}`, () =>
+				fetchWeightedRecords(pb, spec.table, area.id)
+			)
+		}))
+	);
+
+	let undated = 0;
+	const estimated = new Set(row.estimated ?? []);
+	for (const { spec, records } of results) {
+		let counted = false;
+		for (const rec of records) {
+			// The area's own rows are already in the aggregate; only apportioned rows are new.
+			if (rec._estimated === false) continue;
+			const v = year === 'all' ? true : inYear(rec, year, spec.yearRule);
+			if (v === 'undated') undated++;
+			if (v !== true) continue;
+			accumulate(row.measures, spec.measures, rec, undefined);
+			counted = true;
+		}
+		if (counted) estimated.add(spec.programId);
+	}
+	if (estimated.size) row.estimated = [...estimated];
+	finalize(row, programs);
+	return { undated };
 }
 
 /** Every jurisdiction, from PocketBase. */
@@ -432,7 +533,12 @@ export async function getMetrics(
 	// The region figure is the de-duplicated total, never the sum of the county column.
 	const regionRow: AreaRow = { ...counties.total, key: REGION, name: 'H-GAC 13 County Region' };
 
-	let scopeRow: AreaRow | null = scope === REGION ? regionRow : (counties.rows.get(scope) ?? null);
+	let scopeRow: AreaRow | null =
+		scope === REGION ? regionRow : (counties.rows.get(scope) ?? null);
+	let tablesForScope =
+		scope === REGION
+			? new Set<string>()
+			: (counties.tablesByArea.get(scope) ?? new Set<string>());
 	let failed = counties.failed;
 	let undated = counties.undated;
 
@@ -444,8 +550,34 @@ export async function getMetrics(
 				aggregate({ pb, programs, year, keys: [scope], areas: [area] })
 			);
 			scopeRow = one.rows.get(scope) ?? null;
+			tablesForScope = one.tablesByArea.get(scope) ?? tablesForScope;
 			failed = [...new Set([...failed, ...one.failed])];
 			undated += one.undated;
+		}
+	}
+
+	// Population-weighted estimates fill a scope with no direct rows for a weighted program.
+	// Copy the row first: aggregates are cached and must not be mutated in place. The region
+	// total and the county column stay counts of actual filings.
+	if (scopeRow && scope !== REGION) {
+		const area = areas.find((a) => a.jurisdiction_id === scope);
+		if (area) {
+			const copy: AreaRow = {
+				...scopeRow,
+				measures: { ...scopeRow.measures },
+				programs: [...scopeRow.programs],
+				estimated: [...(scopeRow.estimated ?? [])]
+			};
+			const weighted = await applyWeightedEstimates({
+				pb,
+				area,
+				row: copy,
+				programs,
+				year,
+				directTables: tablesForScope
+			});
+			scopeRow = copy;
+			undated += weighted.undated;
 		}
 	}
 

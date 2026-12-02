@@ -39,6 +39,10 @@
 			body: 'The RTP, Let and 10-Year project lists overlap the Transportation Improvement Program, so they are shown for reference and never added into a funding total.'
 		},
 		{
+			title: 'Some figures are estimates',
+			body: 'When an area filed nothing for a program, its figures can be a population-weighted estimate apportioned from larger overlapping jurisdictions that did report. Cards marked “Estimated” were not filed by the area itself.'
+		},
+		{
 			title: 'Project lists are snapshots',
 			body: 'Each refresh re-files a whole project list under a new date, so the table holds several complete copies. Only the most recent snapshot is counted.'
 		},

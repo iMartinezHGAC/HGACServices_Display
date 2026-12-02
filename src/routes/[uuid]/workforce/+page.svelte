@@ -31,11 +31,25 @@
 			schema: SchemaMultiType[];
       projectDetails: AdworkType[];
       eventsData: EventType[];
+      estimatedTables: string[];
 		};
 	} = $props();
 
 	const programs: ProgramType[] = data.post;
 	const tablesData = data.tablesData;
+	const estimatedTables = data.estimatedTables ?? [];
+
+	/** Population-weighted estimates come back as fractional counts (e.g. 0.57 "people helped");
+	 *  round those for display and flag the indicator name so they don't read as a literal headcount. */
+	function indicatorFor(tableName: string, name: string, value: number | null, symbolPre?: string) {
+		const estimated = estimatedTables.includes(tableName);
+		const alreadyLabeled = /estimat/i.test(name);
+		return {
+			indicatorName: estimated && !alreadyLabeled ? `${name} (Est.)` : name,
+			indicatorVal: estimated && typeof value === 'number' ? Math.round(value) : value,
+			...(symbolPre ? { indicatorSymPre: symbolPre } : {})
+		};
+	}
 	const cardNames = $derived(programs.map((program) => program.program_name));
 
 	$inspect('table data: ', tablesData);
@@ -156,54 +170,33 @@
    */
   {
       parent_table: "22_workforce_TEAMS",
-      indicator: {
-        indicatorName: "Individuals Helped",
-        indicatorVal: accumulateMappedField(tablesData, '22_workforce_TEAMS', 'individuals_helped')
-      },
+      indicator: indicatorFor('22_workforce_TEAMS', 'Individuals Helped', accumulateMappedField(tablesData, '22_workforce_TEAMS', 'individuals_helped')),
       chartType: "indicator"
     },
   {
       parent_table: "22_workforce_TEAMS",
-      indicator: {
-        indicatorName: "Estimated Funding",
-        indicatorVal: accumulateMappedField(tablesData, '22_workforce_TEAMS', 'estimated_funding'),
-        indicatorSymPre: '$'
-      },
+      indicator: indicatorFor('22_workforce_TEAMS', 'Estimated Funding', accumulateMappedField(tablesData, '22_workforce_TEAMS', 'estimated_funding'), '$'),
       chartType: "indicator"
     },
   {
       parent_table: "24_workforce_wit",
-      indicator: {
-        indicatorName: "Individuals Helped",
-        indicatorVal: accumulateMappedField(tablesData, '24_workforce_wit', 'individuals_helped')
-      },
+      indicator: indicatorFor('24_workforce_wit', 'Individuals Helped', accumulateMappedField(tablesData, '24_workforce_wit', 'individuals_helped')),
       chartType: "indicator"
     },
 
   {
       parent_table: "23_workforce_TX3C",
-      indicator: {
-        indicatorName: "Children Helped",
-        indicatorVal: accumulateMappedField(tablesData, '23_workforce_TX3C', 'children_helped')
-      },
+      indicator: indicatorFor('23_workforce_TX3C', 'Children Helped', accumulateMappedField(tablesData, '23_workforce_TX3C', 'children_helped')),
       chartType: "indicator"
     },
   {
       parent_table: "23_workforce_TX3C",
-      indicator: {
-        indicatorName: "Estimated Funding",
-        indicatorVal: accumulateMappedField(tablesData, '23_workforce_TX3C', 'estimated_funding'),
-        indicatorSymPre: '$'
-      },
+      indicator: indicatorFor('23_workforce_TX3C', 'Estimated Funding', accumulateMappedField(tablesData, '23_workforce_TX3C', 'estimated_funding'), '$'),
       chartType: "indicator"
     },
     {
         parent_table: "24_workforce_wit",
-        indicator: {
-          indicatorName: "Estimated Funding",
-          indicatorVal: accumulateMappedField(tablesData, '24_workforce_wit', 'estimated_funding'),
-        indicatorSymPre: '$'
-        },
+        indicator: indicatorFor('24_workforce_wit', 'Estimated Funding', accumulateMappedField(tablesData, '24_workforce_wit', 'estimated_funding'), '$'),
         chartType: "indicator"
       },
 

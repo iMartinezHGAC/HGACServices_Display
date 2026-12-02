@@ -157,6 +157,26 @@ export async function FetchTable(pb: PocketBase, tableName: string, options: Tab
 }
 
 
+/**
+ * Falls back to population-weighted estimates (apportioned from overlapping jurisdictions
+ * via the `weights` table) for a jurisdiction that has no rows of its own in `tableName`.
+ * Returns a plain array of records, shaped like FetchTable's output, with
+ * `_estimated`/`_source_jurisdiction` metadata added to each row that was apportioned.
+ */
+export async function FetchWeightedTable(PB_URL: string, tableName: string, juris_id: string): Promise<any[]> {
+  try {
+    const res = await fetch(`${PB_URL}/api/collections/${tableName}/weighted/${juris_id}`);
+    if (!res.ok) {
+      throw new Error(`HTTP error! status: ${res.status}`);
+    }
+    const body = await res.json();
+    return Array.isArray(body?.records) ? body.records : [];
+  } catch (err) {
+    console.error(`Error fetching weighted ${tableName}:`, err);
+    return [];
+  }
+}
+
 export async function getSchema(tableName: string, PB_URL: string) {
   let res = await fetch(`${PB_URL}/api/collections/${tableName}/schema`)
   return await res.json()

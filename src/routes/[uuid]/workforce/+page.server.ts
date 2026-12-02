@@ -1,7 +1,7 @@
 
 import { PB_URL } from '$env/static/private';
 import type { AdworkType, SchemaMultiType, SchemaType, TableDataResult, TableFetchOptions } from '../../../ambient';
-import { buildAdworkFilter, buildEventFilter, FetchTable, GenerateFilter } from '../../helpers/apiHelpers';
+import { buildAdworkFilter, buildEventFilter, FetchTable, FetchWeightedTable, GenerateFilter } from '../../helpers/apiHelpers';
 import type { PageServerLoad } from './$types';
 
 async function getSchema(tableName: string): Promise<SchemaType[]> {
@@ -57,17 +57,30 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 
   let tablesData: TableDataResult = {}
   let schema: SchemaMultiType[] = []
+  let estimatedTables: string[] = []
 
   for (let i = 0; i < tableNames.length; i++) {
     let subtable = await getSubtableSchema(tableNames[i])
     let joinedSubtables = ""
     if (subtable && subtable.length > 0) joinedSubtables = subtable.join(',')
     console.log('subtables if any', subtable)
-    tablesData[tableNames[i]] = await FetchTable(locals.pb, tableNames[i], {
+    let fetched = await FetchTable(locals.pb, tableNames[i], {
       perPage: 1000,
       filter: GenerateFilter(subtable, juris_id),
       expand: joinedSubtables // ""
     });
+
+    // This jurisdiction has no rows of its own for this table: fall back to a
+    // population-weighted estimate apportioned from overlapping jurisdictions that do.
+    if (Array.isArray(fetched) && fetched.length === 0) {
+      const weighted = await FetchWeightedTable(PB_URL, tableNames[i], juris_id);
+      if (weighted.length > 0) {
+        fetched = weighted;
+        estimatedTables.push(tableNames[i]);
+      }
+    }
+
+    tablesData[tableNames[i]] = fetched;
     schema.push(await useGetSchema(tableNames[i]))
   }
 
@@ -99,6 +112,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
     tablesData: tablesData,
     schema: schema,
     projectDetails: projectDetails,
-    eventsData: eventsData
+    eventsData: eventsData,
+    estimatedTables: estimatedTables
   }
 }

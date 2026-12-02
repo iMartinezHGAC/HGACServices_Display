@@ -77,7 +77,7 @@
       postScript = "K"
       return (value/1000).toPrecision(PRECISION).toLocaleString();
     }
-    else return value
+    else return value.toLocaleString(undefined, { maximumFractionDigits: value < 100 ? 1 : 0 })
   }
 
   let dataTable = $state<HTMLElement>()

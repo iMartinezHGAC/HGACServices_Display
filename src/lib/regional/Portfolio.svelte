@@ -77,6 +77,10 @@
 
 	const shown = $derived(active.filter((p) => cat === 'all' || p.category === cat));
 
+	/** True when this program's figures come from the population-weighted fallback. */
+	const isEstimated = (id: string) => row.estimated?.includes(id) ?? false;
+	const estimatedActive = $derived(active.filter((p) => isEstimated(p.id)).length);
+
 	/**
 	 * The two measures a card leads with. The prototype simply took the first two declared;
 	 * with live data those are often ones the area has not filed, so measures carrying a figure
@@ -114,7 +118,10 @@
 			<h2 class="font-display text-hgac-navy text-[18px] font-semibold">Agency Service Portfolio</h2>
 			<p class="text-ink-muted text-[12.5px]">
 				{active.length}
-				{active.length === 1 ? 'program' : 'programs'} with reported data in {scopeName}
+				{active.length === 1 ? 'program' : 'programs'} with data in {scopeName}
+				{#if estimatedActive}
+					<span class="text-ink-faint">({estimatedActive} estimated)</span>
+				{/if}
 				{#if year !== 'all' && priorYear !== null}
 					<span class="text-ink-faint">· {priorYear} or {year}</span>
 				{/if}
@@ -170,7 +177,17 @@
 										<h3 class="font-display text-hgac-navy text-[14.5px] leading-snug font-semibold">
 											{p.name}
 										</h3>
-										<div class="text-ink-faint text-[11.5px]">{CATEGORIES[p.category].name}</div>
+										<div class="text-ink-faint text-[11.5px]">
+											{CATEGORIES[p.category].name}
+											{#if isEstimated(p.id)}
+												<span
+													class="text-ink-faint"
+													title="Population-weighted estimate from overlapping jurisdictions that reported"
+												>
+													· Estimated
+												</span>
+											{/if}
+										</div>
 									</div>
 								</div>
 
@@ -243,7 +260,9 @@
 										<div class="min-w-0">
 											<h3 class="font-display text-hgac-navy text-lg font-semibold">{p.name}</h3>
 											<div class="text-ink-faint text-[12px]">
-												{CATEGORIES[p.category].name} · {scopeName} · {yearLabel}
+												{CATEGORIES[p.category].name} · {scopeName} · {yearLabel}{#if isEstimated(
+													p.id
+												)}, estimated{/if}
 											</div>
 										</div>
 									</div>

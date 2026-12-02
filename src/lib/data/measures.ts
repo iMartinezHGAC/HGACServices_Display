@@ -79,6 +79,11 @@ export interface Program {
 	/** Collection has no from_date/to_date, so the reporting-window filter must be skipped. */
 	noDates?: boolean;
 	/**
+	 * The collection has a `split_*` metric, so an area with no rows of its own can fall back to
+	 * the population-weighted estimate from `/api/collections/{table}/weighted/{area}`.
+	 */
+	weighted?: boolean;
+	/**
 	 * How a record is assigned to a year:
 	 *   start  (default) the year its from_date falls in
 	 *   sepAug the Sep–Aug program year, so 2026 means Sep 2025 – Aug 2026 (Clean Rivers)
@@ -1113,6 +1118,7 @@ export const PROGRAMS: Program[] = [
 		icon: 'Briefcase',
 		summary: 'Job-search, training and career services through Workforce Solutions.',
 		table: '24_workforce_wit',
+		weighted: true,
 		measures: [
 			{
 				id: 'wf_wit_usd',
@@ -1137,6 +1143,7 @@ export const PROGRAMS: Program[] = [
 		icon: 'Baby',
 		summary: 'Child care scholarships for working families.',
 		table: '23_workforce_TX3C',
+		weighted: true,
 		measures: [
 			{
 				id: 'wf_cc_usd',
@@ -1161,6 +1168,7 @@ export const PROGRAMS: Program[] = [
 		icon: 'GraduationCap',
 		summary: 'Adult education and literacy services.',
 		table: '22_workforce_TEAMS',
+		weighted: true,
 		measures: [
 			{
 				id: 'wf_teams_usd',
