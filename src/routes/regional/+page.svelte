@@ -258,7 +258,11 @@
 				priorYear={data.priorYear}
 				{scopeName}
 				{scopeId}
+				scope={data.scope}
 				program={data.program}
+				projectDetails={data.projectDetails}
+				links={data.links}
+				events={data.events}
 				onPick={setProgram}
 				onLegacyLink={handOffToLegacy}
 			/>

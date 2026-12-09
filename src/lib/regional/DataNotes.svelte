@@ -64,14 +64,12 @@
 <Card id="notes">
 	<CardHeader title="Data Notes" subtitle="How to read the figures on this page" />
 	<div class="space-y-3 p-5 pt-3">
-		<div class="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
-			<AlertTriangle size={15} class="mt-0.5 shrink-0 text-amber-600" />
-			<p class="text-[12.5px] leading-relaxed text-amber-900">
-				<strong>Prototype — verify with program staff.</strong> These figures are read live from
-				the Services Dashboard database and have not been checked by Data Services. Known issues
-				in the source data (Work In Texas records with an end date before the start date, OSSF
-				records where permitted equals unpermitted, a test grant, and a mislabelled grant year)
-				are still counted here.
+		<div class="flex gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2">
+			<Info size={15} class="text-hgac-blue mt-0.5 shrink-0" />
+			<p class="text-[12.5px] leading-relaxed text-sky-900">
+				<strong>Reporting periods vary by program.</strong> Due to varying fiscal years and
+				reporting periods between programs, data may appear on multiple years’ dashboards or may
+				be unavailable until the next fiscal year.
 			</p>
 		</div>
 

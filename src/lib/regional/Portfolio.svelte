@@ -1,16 +1,14 @@
 <script lang="ts">
 	/**
 	 * Agency Service Portfolio — one card per program, with its headline measures and a
-	 * drawer holding every measure. Ported from the v2 prototype's Portfolio.tsx.
+	 * side drawer holding every measure. Ported from the v2 prototype's Portfolio.tsx.
 	 *
 	 * The prototype read a baked JSON snapshot that could say "not reported" as distinct from
 	 * zero. Here the figures come from the aggregator, where a measure key is present only when
 	 * at least one record matched — so `m.id in row.measures` carries the same meaning and is
 	 * what decides between a number and "Not reported".
 	 */
-	import { flip } from 'svelte/animate';
-	import { fade, scale } from 'svelte/transition';
-	import { ArrowDownRight, ArrowRight, ArrowUpRight, Minimize2 } from '@lucide/svelte';
+	import { ArrowDownRight, ArrowRight, ArrowUpRight, ExternalLink, X } from '@lucide/svelte';
 	import {
 		CATEGORIES,
 		PROGRAMS,
@@ -19,6 +17,7 @@
 		type Program
 	} from '$lib/data/measures';
 	import type { AreaRow, YearFilter } from '$lib/data/metricsTypes';
+	import type { ProjectDetailLink, SidebarEvent, SidebarLink } from '$lib/data/sidebarTypes';
 	import { Badge, Card, Empty, ProgramIcon, compact, full, pctChange } from '$lib/ui';
 
 	let {
@@ -29,7 +28,12 @@
 		scopeName,
 		/** PocketBase record id of the area in view, for the link through to its legacy tab. */
 		scopeId = '',
+		/** jurisdiction_id of the area in view, for the project write-up links. */
+		scope = '',
 		program,
+		projectDetails = [],
+		links = [],
+		events = [],
 		onPick,
 		onLegacyLink
 	}: {
@@ -39,25 +43,19 @@
 		priorYear?: number | null;
 		scopeName: string;
 		scopeId?: string;
+		scope?: string;
 		program: string;
+		/** Project write-ups, links and events, each tagged with its program table. */
+		projectDetails?: ProjectDetailLink[];
+		links?: SidebarLink[];
+		events?: SidebarEvent[];
 		onPick?: (programId: string) => void;
 		/** Called just before the drawer's link into the legacy per-jurisdiction pages is followed. */
 		onLegacyLink?: () => void;
 	} = $props();
 
 	let cat = $state<CategoryId | 'all'>('all');
-	/** Program id currently expanded to fill a 2x2 block of the grid (mockup only). */
-	let expandedId = $state<string | null>(null);
-
-	/** Deterministic-looking dummy series so the mock chart doesn't reshuffle on every render. */
-	function dummySeries(seed: string, n: number, min: number, max: number): number[] {
-		let h = 0;
-		for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-		return Array.from({ length: n }, (_, i) => {
-			h = (h * 1103515245 + 12345 + i) >>> 0;
-			return min + (h % 1000) / 1000 * (max - min);
-		});
-	}
+	let open = $state<Program | null>(null);
 
 	const yearLabel = $derived(year === 'all' ? 'All dates' : String(year));
 
@@ -65,10 +63,12 @@
 	const reported = (r: AreaRow | null, m: Measure) => !!r && m.id in r.measures;
 	const valueOf = (r: AreaRow | null, m: Measure) => r?.measures[m.id] ?? 0;
 
-	/** Programs with activity in the year on screen or the one before it. */
-	const active = $derived(
-		PROGRAMS.filter((p) => row.programs.includes(p.id) || !!prior?.programs.includes(p.id))
-	);
+	/** Only programs with data in the selected period get a card. */
+	const active = $derived(PROGRAMS.filter((p) => row.programs.includes(p.id)));
+
+	/** True when this program's figures come from the population-weighted fallback. */
+	const isEstimated = (id: string) => row.estimated?.includes(id) ?? false;
+	const estimatedActive = $derived(active.filter((p) => isEstimated(p.id)).length);
 
 	/** Only offer a category chip when something under it has data for this selection. */
 	const chips = $derived(
@@ -76,10 +76,6 @@
 	);
 
 	const shown = $derived(active.filter((p) => cat === 'all' || p.category === cat));
-
-	/** True when this program's figures come from the population-weighted fallback. */
-	const isEstimated = (id: string) => row.estimated?.includes(id) ?? false;
-	const estimatedActive = $derived(active.filter((p) => isEstimated(p.id)).length);
 
 	/**
 	 * The two measures a card leads with. The prototype simply took the first two declared;
@@ -107,10 +103,30 @@
 		return c !== null && isFinite(c) ? c : null;
 	}
 
-	const closeExpanded = () => (expandedId = null);
+	/** The drawer only shows the records filed for the program on the card. */
+	const projectDetailsFor = (p: Program) => projectDetails.filter((d) => d.table === p.table);
+	const linksFor = (p: Program) => links.filter((l) => l.table === p.table);
+	const eventsFor = (p: Program) => events.filter((e) => e.table === p.table);
+
+	const projectHref = (id: string) =>
+		`/regional/project/${id}${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`;
+
+	function eventDate(value: string): string {
+		if (!value) return '';
+		const date = new Date(value.replace(' ', 'T'));
+		if (isNaN(date.getTime())) return value;
+		return date.toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+			year: 'numeric',
+			timeZone: 'UTC'
+		});
+	}
+
+	const close = () => (open = null);
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && closeExpanded()} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && close()} />
 
 <section id="portfolio" class="space-y-3">
 	<div class="flex flex-wrap items-end justify-between gap-3">
@@ -122,8 +138,8 @@
 				{#if estimatedActive}
 					<span class="text-ink-faint">({estimatedActive} estimated)</span>
 				{/if}
-				{#if year !== 'all' && priorYear !== null}
-					<span class="text-ink-faint">· {priorYear} or {year}</span>
+				{#if year !== 'all'}
+					<span class="text-ink-faint">· {year}</span>
 				{/if}
 			</p>
 		</div>
@@ -150,189 +166,292 @@
 		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
 			{#each shown as p (p.id)}
 				{@const color = CATEGORIES[p.category].color}
-				{@const current = row.programs.includes(p.id)}
-				{@const isExpanded = expandedId === p.id}
-				<div
-					animate:flip={{ duration: 350 }}
-					class="transition-[grid-column,grid-row] duration-300 ease-in-out {isExpanded
-						? 'col-span-1 row-span-1 sm:col-span-2 sm:row-span-2 z-10'
-						: ''}"
-				>
-					<Card
-						class="flex h-full flex-col overflow-hidden {isExpanded ? 'shadow-xl ring-1 ring-black/5' : ''}"
-						data-print-avoid
-					>
-						<div class="h-1" style="background: {color}"></div>
-
-						{#if !isExpanded}
-							<div class="flex flex-1 flex-col p-4">
-								<div class="flex items-start gap-3">
-									<span
-										class="flex size-9 shrink-0 items-center justify-center rounded-lg"
-										style="background: {color}16; color: {color}"
-									>
-										<ProgramIcon name={p.icon} size={18} strokeWidth={1.75} />
-									</span>
-									<div class="min-w-0">
-										<h3 class="font-display text-hgac-navy text-[14.5px] leading-snug font-semibold">
-											{p.name}
-										</h3>
-										<div class="text-ink-faint text-[11.5px]">
-											{CATEGORIES[p.category].name}
-											{#if isEstimated(p.id)}
-												<span
-													class="text-ink-faint"
-													title="Population-weighted estimate from overlapping jurisdictions that reported"
-												>
-													· Estimated
-												</span>
-											{/if}
-										</div>
-									</div>
-								</div>
-
-								<div class="mt-3 grid grid-cols-2 gap-3">
-									{#each face(p) as m (m.id)}
-										{@const pct = change(m)}
-										<div>
-											<div
-												class="tabular font-display text-ink text-[20px] leading-none font-semibold"
-												title={reported(row, m) ? full(valueOf(row, m), m.unit) : 'Not reported'}
-											>
-												{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
-											</div>
-											<div class="text-ink-muted mt-1 text-[11.5px] leading-tight">{m.label}</div>
-											{#if pct !== null}
-												{@const up = pct >= 0}
-												{@const Arrow = up ? ArrowUpRight : ArrowDownRight}
-												<div class="mt-1">
-													<Badge tone={up ? 'up' : 'down'}>
-														<Arrow size={11} />
-														{Math.abs(pct).toFixed(0)}%
-													</Badge>
-												</div>
-											{/if}
-										</div>
-									{/each}
-								</div>
-
-								<p class="text-ink-muted mt-3 text-[12.5px] leading-snug">{p.summary}</p>
-
-								{#if !current}
-									<div class="mt-3">
-										<Badge tone="neutral">
-											{year === 'all' ? 'No data reported' : `No ${year} data yet`}
-										</Badge>
-									</div>
-								{/if}
-
-								<div
-									class="border-surface-line mt-auto flex items-center justify-between gap-2 border-t pt-2.5"
-								>
-									<button
-										type="button"
-										class="no-print text-ink-muted hover:text-hgac-blue cursor-pointer text-[12px]"
-										onclick={() => onPick?.(program === p.id ? 'all' : p.id)}
-									>
-										{program === p.id ? 'Clear filter' : 'Filter dashboard'}
-									</button>
-									<button
-										type="button"
-										class="text-hgac-blue no-print inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium hover:underline"
-										onclick={() => (expandedId = p.id)}
-									>
-										View details <ArrowRight size={13} />
-									</button>
-								</div>
-							</div>
-						{:else}
-							{@const bars = dummySeries(p.id + 'bars', 7, 15, 100)}
-							{@const line = dummySeries(p.id + 'line', 8, 10, 90)}
-							<div class="flex h-full flex-col p-5" transition:fade={{ duration: 150 }}>
-								<div class="flex items-start justify-between gap-4">
-									<div class="flex items-center gap-3">
+				<Card class="flex flex-col overflow-hidden" data-print-avoid>
+					<div class="h-1" style="background: {color}"></div>
+					<div class="flex flex-1 flex-col p-4">
+						<div class="flex items-start gap-3">
+							<span
+								class="flex size-9 shrink-0 items-center justify-center rounded-lg"
+								style="background: {color}16; color: {color}"
+							>
+								<ProgramIcon name={p.icon} size={18} strokeWidth={1.75} />
+							</span>
+							<div class="min-w-0">
+								<h3 class="font-display text-hgac-navy text-[14.5px] leading-snug font-semibold">
+									{p.name}
+								</h3>
+								<div class="text-ink-faint text-[11.5px]">
+									{CATEGORIES[p.category].name}
+									{#if isEstimated(p.id)}
 										<span
-											class="flex size-11 shrink-0 items-center justify-center rounded-lg"
-											style="background: {color}16; color: {color}"
+											class="text-ink-faint"
+											title="Population-weighted estimate from overlapping jurisdictions that reported"
 										>
-											<ProgramIcon name={p.icon} size={21} strokeWidth={1.75} />
+											· Estimated
 										</span>
-										<div class="min-w-0">
-											<h3 class="font-display text-hgac-navy text-lg font-semibold">{p.name}</h3>
-											<div class="text-ink-faint text-[12px]">
-												{CATEGORIES[p.category].name} · {scopeName} · {yearLabel}{#if isEstimated(
-													p.id
-												)}, estimated{/if}
-											</div>
-										</div>
-									</div>
-									<button
-										type="button"
-										class="text-ink-muted hover:bg-surface-subtle no-print inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-surface-line px-2.5 py-1.5 text-[12.5px] font-medium"
-										onclick={() => (expandedId = null)}
-									>
-										<Minimize2 size={13} />
-										Shrink
-									</button>
+									{/if}
 								</div>
-
-								<div
-									class="mt-4 grid flex-1 grid-cols-1 gap-4 sm:grid-cols-2"
-									in:scale={{ start: 0.97, duration: 200, delay: 60 }}
-								>
-									<!-- Mock stat row -->
-									<div class="bg-surface-subtle rounded-lg p-4 sm:col-span-2">
-										<div class="grid grid-cols-3 gap-4 text-center">
-											{#each face(p) as m (m.id)}
-												<div>
-													<div class="tabular font-display text-ink text-[22px] font-semibold">
-														{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
-													</div>
-													<div class="text-ink-muted mt-0.5 text-[11.5px]">{m.label}</div>
-												</div>
-											{/each}
-											<div>
-												<div class="tabular font-display text-ink text-[22px] font-semibold">
-													{Math.round(bars.reduce((a, b) => a + b, 0))}
-												</div>
-												<div class="text-ink-muted mt-0.5 text-[11.5px]">Mock composite index</div>
-											</div>
-										</div>
-									</div>
-
-									<!-- Mock bar chart -->
-									<div class="bg-surface-subtle flex h-36 items-end gap-2 rounded-lg p-4">
-										{#each bars as h, i (i)}
-											<div
-												class="flex-1 rounded-t"
-												style="height: {h}%; background: {color}; opacity: {0.45 + (i / bars.length) * 0.5}"
-											></div>
-										{/each}
-									</div>
-
-									<!-- Mock line chart -->
-									<div class="bg-surface-subtle h-36 rounded-lg p-4">
-										<svg viewBox="0 0 100 40" class="h-full w-full" preserveAspectRatio="none">
-											<polyline
-												points={line
-													.map((v, i) => `${(i / (line.length - 1)) * 100},${40 - (v / 100) * 40}`)
-													.join(' ')}
-												fill="none"
-												stroke={color}
-												stroke-width="2"
-											/>
-										</svg>
-									</div>
-								</div>
-
-								<p class="text-ink-faint mt-3 text-[11px] leading-snug">
-									Mockup only — chart data above is illustrative, not drawn from H-GAC records.
-								</p>
 							</div>
-						{/if}
-					</Card>
-				</div>
+						</div>
+
+						<div class="mt-3 grid grid-cols-2 gap-3">
+							{#each face(p) as m (m.id)}
+								{@const pct = change(m)}
+								<div>
+									<div
+										class="tabular font-display text-ink text-[20px] leading-none font-semibold"
+										title={reported(row, m) ? full(valueOf(row, m), m.unit) : 'Not reported'}
+									>
+										{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
+									</div>
+									<div class="text-ink-muted mt-1 text-[11.5px] leading-tight">{m.label}</div>
+									{#if pct !== null}
+										{@const up = pct >= 0}
+										{@const Arrow = up ? ArrowUpRight : ArrowDownRight}
+										<div class="mt-1">
+											<Badge tone={up ? 'up' : 'down'}>
+												<Arrow size={11} />
+												{Math.abs(pct).toFixed(0)}%
+											</Badge>
+										</div>
+									{/if}
+								</div>
+							{/each}
+						</div>
+
+						<p class="text-ink-muted mt-3 text-[12.5px] leading-snug">{p.summary}</p>
+
+						<div
+							class="border-surface-line mt-auto flex items-center justify-between gap-2 border-t pt-2.5"
+						>
+							<button
+								type="button"
+								class="no-print text-ink-muted hover:text-hgac-blue cursor-pointer text-[12px]"
+								onclick={() => onPick?.(program === p.id ? 'all' : p.id)}
+							>
+								{program === p.id ? 'Clear filter' : 'Filter dashboard'}
+							</button>
+							<button
+								type="button"
+								class="text-hgac-blue no-print inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium hover:underline"
+								onclick={() => (open = p)}
+							>
+								View details <ArrowRight size={13} />
+							</button>
+						</div>
+					</div>
+				</Card>
 			{/each}
 		</div>
 	{/if}
 </section>
+
+{#if open}
+	{@const p = open}
+	{@const color = CATEGORIES[p.category].color}
+	{@const headline = face(p)}
+	{@const remaining = p.measures.filter((m) => !headline.includes(m))}
+	{@const programProjects = projectDetailsFor(p)}
+	{@const programLinks = linksFor(p)}
+	{@const programEvents = eventsFor(p)}
+	<div class="no-print fixed inset-0 z-50 flex justify-end">
+		<!-- A real button, so the backdrop closes on click and on Enter/Space like any control. -->
+		<button
+			type="button"
+			aria-label="Close {p.name} details"
+			class="bg-hgac-navy/30 absolute inset-0 cursor-default"
+			onclick={close}
+		></button>
+		<div
+			role="dialog"
+			aria-modal="true"
+			aria-label={p.name}
+			class="relative h-full w-full max-w-[520px] overflow-y-auto bg-white p-6 shadow-2xl"
+		>
+			<div class="flex items-start justify-between gap-4">
+				<div class="flex items-center gap-3">
+					<span
+						class="flex size-11 items-center justify-center rounded-lg"
+						style="background: {color}16; color: {color}"
+					>
+						<ProgramIcon name={p.icon} size={21} strokeWidth={1.75} />
+					</span>
+					<div>
+						<div class="text-ink-muted text-[12px]">
+							{CATEGORIES[p.category].name}
+							{#if isEstimated(p.id)}
+								<span
+									class="text-ink-faint"
+									title="Population-weighted estimate from overlapping jurisdictions that reported"
+								>
+									· Estimated
+								</span>
+							{/if}
+						</div>
+						<h3 class="font-display text-hgac-navy text-lg font-semibold">{p.name}</h3>
+					</div>
+				</div>
+				<button
+					type="button"
+					onclick={close}
+					class="text-ink-muted hover:bg-surface-subtle cursor-pointer rounded-md p-1"
+					aria-label="Close"
+				>
+					<X size={18} />
+				</button>
+			</div>
+
+			<p class="text-ink-muted mt-3 text-sm">{p.summary}</p>
+			<div class="text-ink-faint mt-1 text-[12px]">{scopeName} · {yearLabel}</div>
+
+			<!-- The two measures the card leads with, shown at full size. -->
+			<div class="mt-5 grid grid-cols-2 gap-4">
+				{#each headline as m (m.id)}
+					{@const pct = change(m)}
+					<div class="bg-surface-subtle rounded-lg p-3">
+						<div
+							class="tabular font-display text-ink text-[22px] leading-none font-semibold"
+							title={reported(row, m) ? full(valueOf(row, m), m.unit) : 'Not reported'}
+						>
+							{reported(row, m) ? compact(valueOf(row, m), m.unit) : '—'}
+						</div>
+						<div class="text-ink-muted mt-1 text-[12px] leading-tight">{m.label}</div>
+						{#if pct !== null}
+							{@const up = pct >= 0}
+							{@const Arrow = up ? ArrowUpRight : ArrowDownRight}
+							<div class="mt-1.5">
+								<Badge tone={up ? 'up' : 'down'}>
+									<Arrow size={11} />
+									{Math.abs(pct).toFixed(0)}% vs {priorYear}
+								</Badge>
+							</div>
+						{/if}
+					</div>
+				{/each}
+			</div>
+
+			{#if remaining.length}
+				<div class="text-ink-faint mt-6 text-[11px] font-semibold tracking-wide uppercase">
+					Other measures
+				</div>
+				<table class="mt-2 w-full text-sm">
+					<thead>
+						<tr
+							class="border-surface-line text-ink-faint border-b text-left text-[11px] tracking-wide uppercase"
+						>
+							<th class="py-2 font-semibold">Measure</th>
+							<th class="py-2 text-right font-semibold">{yearLabel}</th>
+							{#if priorYear !== null}
+								<th class="py-2 text-right font-semibold">{priorYear}</th>
+							{/if}
+						</tr>
+					</thead>
+					<tbody>
+						{#each remaining as m (m.id)}
+							<tr class="border-surface-line/70 border-b align-top">
+								<td class="py-2.5 pr-3">
+									<div class="text-ink font-medium">{m.label}</div>
+									{#if m.note}
+										<div class="text-ink-faint mt-0.5 text-[11.5px]">{m.note}</div>
+									{:else if m.role === 'reference'}
+										<div class="text-ink-faint mt-0.5 text-[11.5px]">
+											Overlaps another total — never added up.
+										</div>
+									{/if}
+								</td>
+								<td class="tabular py-2.5 text-right">
+									{#if reported(row, m)}
+										{full(valueOf(row, m), m.unit)}
+									{:else}
+										<span class="text-ink-faint">Not reported</span>
+									{/if}
+								</td>
+								{#if priorYear !== null}
+									<td class="tabular py-2.5 text-right">
+										{#if reported(prior, m)}
+											{full(valueOf(prior, m), m.unit)}
+										{:else}
+											<span class="text-ink-faint">{prior ? 'Not reported' : 'n/a'}</span>
+										{/if}
+									</td>
+								{/if}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+
+			{#if programProjects.length}
+				<div class="border-surface-line mt-6 border-t pt-4">
+					<div class="text-ink-faint text-[11px] font-semibold tracking-wide uppercase">
+						Project Details
+					</div>
+					<ul class="mt-2 space-y-1.5">
+						{#each programProjects as d (d.id)}
+							<li>
+								<a
+									href={projectHref(d.id)}
+									class="text-hgac-blue text-[13px] font-medium hover:underline"
+								>
+									{d.title}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+
+			{#if programLinks.length}
+				<div class="border-surface-line mt-6 border-t pt-4">
+					<div class="text-ink-faint text-[11px] font-semibold tracking-wide uppercase">Links</div>
+					<ul class="mt-2 space-y-1.5">
+						{#each programLinks as l (l.url_string)}
+							<li>
+								<a
+									href={l.url_string}
+									target="_blank"
+									rel="noopener noreferrer"
+									class="text-hgac-blue inline-flex items-center gap-1.5 text-[13px] font-medium hover:underline"
+								>
+									{l.display_text} <ExternalLink size={12} />
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+
+			{#if programEvents.length}
+				<div class="border-surface-line mt-6 border-t pt-4">
+					<div class="text-ink-faint text-[11px] font-semibold tracking-wide uppercase">Events</div>
+					<ul class="mt-2 space-y-2">
+						{#each programEvents as e (e.id)}
+							<li>
+								<div class="text-ink text-[13px] font-medium">{e.name}</div>
+								<div class="text-ink-faint mt-0.5 text-[11.5px]">{eventDate(e.date)}</div>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+
+			{#if scopeId}
+				<!-- The legacy per-jurisdiction tab for this service area, which carries the
+				     record-level detail behind these figures. -->
+				<a
+					href="/{scopeId}/{CATEGORIES[p.category].tab}"
+					onclick={() => onLegacyLink?.()}
+					class="text-hgac-blue mt-5 inline-flex items-center gap-1.5 text-sm font-medium hover:underline"
+				>
+					Open {CATEGORIES[p.category].name} for {scopeName}
+					<ExternalLink size={13} />
+				</a>
+			{/if}
+
+			<p class="text-ink-faint mt-4 text-[11.5px]">
+				Source: H-GAC program records in the Services Dashboard, counted once per record for this
+				area.
+			</p>
+		</div>
+	</div>
+{/if}

@@ -490,11 +490,19 @@
 		}
 	});
 
-	/** Frames the selected area once its shape is available. */
+	/**
+	 * Frames the selected area once its shape is available, and returns to the full region
+	 * whenever the selection is reset. Without the region branch, the header's “Regional view”
+	 * reset changes the data but leaves the map zoomed on the city that was selected.
+	 */
 	$effect(() => {
 		const m = map;
-		const f = selectedFeature;
 		if (!m || !ready) return;
+		if (scope === REGION) {
+			m.fitBounds(BOUNDS, { padding: FIT, duration: 600 });
+			return;
+		}
+		const f = selectedFeature;
 		if (f) m.fitBounds(bounds(f.geometry), { padding: 48, maxZoom: 12, duration: 600 });
 	});
 

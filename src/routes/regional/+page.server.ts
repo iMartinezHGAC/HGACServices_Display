@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types';
 import { PB_GENERIC_USER, PB_GENERIC_PASS } from '$env/static/private';
 import { getAreasInCounty, getAreasWithData, getMetrics } from '$lib/server/metrics';
+import { getSidebarExtras } from '$lib/server/sidebar';
 import { PROGRAMS } from '$lib/data/measures';
 import { REGION, areaKeysInCounty, isCounty, parentCounties } from '$lib/data/geography';
 import type { YearFilter } from '$lib/data/metricsTypes';
@@ -72,6 +73,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				})
 			: [];
 
+		// Project details, resource links and events for the “View details” drawer. Content
+		// follows the program filter; links follow the programs that actually have data in view.
+		const area = metrics.areas.find((a) => a.jurisdiction_id === scope) ?? null;
+		const selectedPrograms = program === 'all' ? PROGRAMS : PROGRAMS.filter((p) => p.id === program);
+		const linkProgramIds = program === 'all' ? (metrics.scope?.programs ?? []) : [program];
+		const extras = area
+			? await getSidebarExtras(locals.pb, {
+					areaId: area.id,
+					contentTables: selectedPrograms.map((p) => p.table),
+					linkTables: PROGRAMS.filter((p) => linkProgramIds.includes(p.id)).map((p) => p.table)
+				})
+			: { projectDetails: [], links: [], events: [] };
+
 		return {
 			year,
 			program,
@@ -84,7 +98,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			years: YEARS,
 			currentYear: CURRENT_YEAR,
 			defaultYear: DEFAULT_YEAR,
-			withData: wantsWithData ? await getAreasWithData(locals.pb).catch(() => null) : null
+			withData: wantsWithData ? await getAreasWithData(locals.pb).catch(() => null) : null,
+			...extras
 		};
 	} catch (error) {
 		console.error('regional: failed to build metrics', error);
@@ -101,6 +116,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			currentYear: CURRENT_YEAR,
 			defaultYear: DEFAULT_YEAR,
 			withData: null,
+			projectDetails: [],
+			links: [],
+			events: [],
 			error: error instanceof Error ? error.message : 'Unknown error'
 		};
 	}
