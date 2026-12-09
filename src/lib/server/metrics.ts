@@ -456,6 +456,24 @@ function edgeCacheKey(key: string): Request {
 	return new Request(`https://hgac-metrics.internal/${encodeURIComponent(key)}`);
 }
 
+// Plain JSON drops a Map or a Set to `{}` — and `aggregate()`'s result carries both (`rows`,
+// `tablesByArea`) — so the edge cache (a bare HTTP body) needs its own encoding to round-trip
+// them. The in-memory `cache` above stores the live object directly and never goes through this.
+function cacheReplacer(_key: string, value: unknown) {
+	if (value instanceof Map) return { __type: 'Map', entries: [...value.entries()] };
+	if (value instanceof Set) return { __type: 'Set', values: [...value.values()] };
+	return value;
+}
+
+function cacheReviver(_key: string, value: unknown) {
+	if (value && typeof value === 'object') {
+		const tagged = value as { __type?: string; entries?: unknown; values?: unknown };
+		if (tagged.__type === 'Map') return new Map(tagged.entries as [unknown, unknown][]);
+		if (tagged.__type === 'Set') return new Set(tagged.values as unknown[]);
+	}
+	return value;
+}
+
 async function cached<T>(key: string, build: () => Promise<T>): Promise<T> {
 	const hit = cache.get(key);
 	if (hit && Date.now() - hit.at < TTL_MS) return hit.data as T;
@@ -465,7 +483,7 @@ async function cached<T>(key: string, build: () => Promise<T>): Promise<T> {
 		try {
 			const res = await edge.match(edgeCacheKey(key));
 			if (res) {
-				const data = (await res.json()) as T;
+				const data = JSON.parse(await res.text(), cacheReviver) as T;
 				cache.set(key, { at: Date.now(), data });
 				return data;
 			}
@@ -478,7 +496,7 @@ async function cached<T>(key: string, build: () => Promise<T>): Promise<T> {
 	cache.set(key, { at: Date.now(), data });
 	if (cache.size > 40) cache.delete(cache.keys().next().value as string);
 	if (edge) {
-		const res = new Response(JSON.stringify(data), {
+		const res = new Response(JSON.stringify(data, cacheReplacer), {
 			headers: {
 				'cache-control': `max-age=${TTL_MS / 1000}`,
 				'content-type': 'application/json'
