@@ -122,7 +122,7 @@
 	const eventsFor = (p: Program) => events.filter((e) => e.table === p.table);
 
 	const projectHref = (id: string) =>
-		`/regional/project/${id}${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`;
+		`/project/${id}${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`;
 
 	function eventDate(value: string): string {
 		if (!value) return '';

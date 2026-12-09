@@ -16,7 +16,7 @@
 		(project.expand?.jurisdiction ?? []).map((j) => j.name).filter(Boolean)
 	);
 	const customMetrics = $derived(Object.entries(project.custom_metrics ?? {}));
-	const backHref = $derived(`/regional?scope=${encodeURIComponent(data.scope)}`);
+	const backHref = $derived(`/?scope=${encodeURIComponent(data.scope)}`);
 
 	function formatDate(value: string): string {
 		if (!value) return '';
