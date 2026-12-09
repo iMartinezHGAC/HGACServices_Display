@@ -227,6 +227,13 @@ interface AggregateArgs {
 	prefixes?: string[] | null;
 	/** Known areas, so an area with no activity still gets a (zeroed) row. */
 	areas: { id: string; name: string; jurisdiction_id: string }[];
+	/**
+	 * Try the county+region rows first and only fetch every jurisdiction type for a table that
+	 * turns out to have no dedicated region row — see the fetch loop below. Only meaningful when
+	 * `keys`/`prefixes` are left unset (the region-wide total), since a narrower request is
+	 * already as cheap as it can be.
+	 */
+	wide?: boolean;
 }
 
 interface AggregateResult {
@@ -248,34 +255,57 @@ async function aggregate({
 	year,
 	keys = null,
 	prefixes = null,
-	areas
+	areas,
+	wide = false
 }: AggregateArgs): Promise<AggregateResult> {
 	const specs = sourceTables(programs);
 	const failed: string[] = [];
 	const filters = jurisdictionFilters(keys, prefixes);
+	// The cheap first guess for a `wide` fetch: county rows (for the per-county display) plus
+	// the region row, if this table has one. Computed once — it never depends on `spec`.
+	const narrowFilters = jurisdictionFilters([REGION], ['CNTY']);
+
+	// One request per filter batch; a record can only match one batch, since each names a
+	// disjoint set of jurisdictions.
+	//
+	// `requestKey: null` disables the SDK's auto-cancellation, which otherwise treats concurrent
+	// reads of the same collection as duplicates and aborts all but the last — silently zeroing
+	// every batch but one.
+	const fetchTable = (table: string, expand: string, filterSet: string[]) =>
+		Promise.all(
+			filterSet.map(
+				(filter, i) =>
+					pb.collection(table).getFullList({
+						batch: 500,
+						filter,
+						expand,
+						requestKey: `${table}:${i}:${Math.random().toString(36).slice(2)}`
+					}) as unknown as Promise<Row[]>
+			)
+		).then((pages) => pages.flat());
 
 	const results = await Promise.all(
 		specs.map(async (spec) => {
 			const expand = ['jurisdiction', ...spec.subs].join(',');
 			try {
-				// One request per filter batch; a record can only match one batch, since each
-				// names a disjoint set of jurisdictions.
-				//
-				// `requestKey: null` disables the SDK's auto-cancellation, which otherwise treats
-				// concurrent reads of the same collection as duplicates and aborts all but the
-				// last — silently zeroing every batch but one.
-				const pages = await Promise.all(
-					filters.map(
-						(filter, i) =>
-							pb.collection(spec.table).getFullList({
-								batch: 500,
-								filter,
-								expand,
-								requestKey: `${spec.table}:${i}:${Math.random().toString(36).slice(2)}`
-							}) as unknown as Promise<Row[]>
-					)
+				if (!wide) return { spec, records: await fetchTable(spec.table, expand, filters) };
+
+				// Try the cheap county+region fetch first. A table whose data is GIS
+				// spatial-joined to every jurisdiction type has its authoritative figure in a
+				// single region-wide row, already included here — fetching every other
+				// jurisdiction type for it would only add duplicate-content copies of the same
+				// activity (see `hasRegionRow` below), at a steep cost: some of these tables run
+				// to tens of thousands of rows once every boundary type is counted. Only a table
+				// with no region row needs the full fetch, since every jurisdiction-tagged row
+				// there is itself distinct activity.
+				const narrow = await fetchTable(spec.table, expand, narrowFilters);
+				const hasRegionRow = narrow.some(
+					(rec) =>
+						(rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined)
+							?.jurisdiction_id === REGION
 				);
-				return { spec, records: pages.flat() };
+				if (hasRegionRow) return { spec, records: narrow };
+				return { spec, records: await fetchTable(spec.table, expand, filters) };
 			} catch (err) {
 				console.error(`metrics: failed to load ${spec.table}`, err);
 				failed.push(spec.table);
@@ -557,8 +587,10 @@ export async function getMetrics(
 	const programs = program === 'all' ? PROGRAMS : PROGRAMS.filter((p) => p.id === program);
 	const areas = await getAreas(pb);
 
-	// Unfiltered: the regional total needs every jurisdiction type a table might use (county,
-	// city, school district, PSAP, ...), not just counties — see `hasRegionRow` in aggregate().
+	// `wide`: the regional total needs every jurisdiction type a table might use (county, city,
+	// school district, PSAP, ...) for a table with no region row of its own, not just counties —
+	// see `hasRegionRow` in aggregate(). A table that does have one skips that broad fetch
+	// entirely; its narrow county+region fetch is already everything the total needs.
 	// `areas` stays county+region only, since that's all the "Counties" display itself needs;
 	// a record tagged to some other jurisdiction type still counts toward `total`, it just has
 	// no area row of its own here.
@@ -569,7 +601,8 @@ export async function getMetrics(
 			year,
 			areas: areas.filter(
 				(a) => a.jurisdiction_id.startsWith('CNTY_') || a.jurisdiction_id === REGION
-			)
+			),
+			wide: true
 		})
 	);
 
