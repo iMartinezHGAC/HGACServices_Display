@@ -29,6 +29,13 @@ export interface AreaRow {
 	 * overlapping jurisdictions (see `weighted_data.go`). These are not rows the area filed.
 	 */
 	estimated?: string[];
+	/**
+	 * Per-record detail rows for programs whose catalog entry sets `detailFields` (e.g. Water
+	 * Innovation Awards' project/category/award list), keyed by program id. Deduplicated the
+	 * same way as that program's `distinctBy` measures, since the source record is re-filed once
+	 * per jurisdiction it touches.
+	 */
+	details?: Record<string, Record<string, string>[]>;
 }
 
 export interface AreaRef {

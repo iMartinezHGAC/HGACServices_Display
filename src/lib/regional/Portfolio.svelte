@@ -78,13 +78,19 @@
 	const shown = $derived(active.filter((p) => cat === 'all' || p.category === cat));
 
 	/**
-	 * The two measures a card leads with. The prototype simply took the first two declared;
-	 * with live data those are often ones the area has not filed, so measures carrying a figure
-	 * come first — a reported $0 is true but makes a poor headline — then ones with only a prior
-	 * year, and overlap measures (RTP/Let/10-Year, which double-count the TIP) sort after their
-	 * peers either way.
+	 * The two measures a card leads with. `p.headline` pins a fixed pair for programs where the
+	 * automatic ranking picks the wrong figures (e.g. TIP, where "TIP projects" otherwise beats
+	 * "Let-for-construction funding"). Otherwise the prototype's rule applies: measures carrying
+	 * a figure come first — a reported $0 is true but makes a poor headline — then ones with only
+	 * a prior year, and overlap measures (RTP/Let/10-Year, which double-count the TIP) sort after
+	 * their peers either way.
 	 */
 	function face(p: Program): Measure[] {
+		if (p.headline) {
+			const byId = new Map(p.measures.map((m) => [m.id, m]));
+			const picked = p.headline.map((id) => byId.get(id)).filter((m): m is Measure => !!m);
+			if (picked.length === 2) return picked;
+		}
 		const rank = (m: Measure) =>
 			(valueOf(row, m) ? 0 : reported(row, m) ? 2 : valueOf(prior, m) ? 4 : 6) +
 			(m.role === 'reference' ? 1 : 0);
@@ -102,6 +108,13 @@
 		const c = pctChange(valueOf(row, m), valueOf(prior, m));
 		return c !== null && isFinite(c) ? c : null;
 	}
+
+	/** Column labels for a program's `detailFields` table (e.g. Water Innovation Awards). */
+	const DETAIL_LABELS: Record<string, string> = {
+		project_name: 'Project',
+		category: 'Category',
+		award: 'Award'
+	};
 
 	/** The drawer only shows the records filed for the program on the card. */
 	const projectDetailsFor = (p: Program) => projectDetails.filter((d) => d.table === p.table);
@@ -251,6 +264,8 @@
 	{@const color = CATEGORIES[p.category].color}
 	{@const headline = face(p)}
 	{@const remaining = p.measures.filter((m) => !headline.includes(m))}
+	{@const detailRows = row.details?.[p.id] ?? []}
+	{@const detailCols = Object.keys(detailRows[0] ?? {})}
 	{@const programProjects = projectDetailsFor(p)}
 	{@const programLinks = linksFor(p)}
 	{@const programEvents = eventsFor(p)}
@@ -361,7 +376,9 @@
 								</td>
 								<td class="tabular py-2.5 text-right">
 									{#if reported(row, m)}
-										{full(valueOf(row, m), m.unit)}
+										<span title={full(valueOf(row, m), m.unit)}
+											>{compact(valueOf(row, m), m.unit)}</span
+										>
 									{:else}
 										<span class="text-ink-faint">Not reported</span>
 									{/if}
@@ -369,7 +386,9 @@
 								{#if priorYear !== null}
 									<td class="tabular py-2.5 text-right">
 										{#if reported(prior, m)}
-											{full(valueOf(prior, m), m.unit)}
+											<span title={full(valueOf(prior, m), m.unit)}
+												>{compact(valueOf(prior, m), m.unit)}</span
+											>
 										{:else}
 											<span class="text-ink-faint">{prior ? 'Not reported' : 'n/a'}</span>
 										{/if}
@@ -379,6 +398,34 @@
 						{/each}
 					</tbody>
 				</table>
+			{/if}
+
+			{#if detailRows.length}
+				<div class="border-surface-line mt-6 border-t pt-4">
+					<div class="text-ink-faint text-[11px] font-semibold tracking-wide uppercase">
+						{p.name}
+					</div>
+					<table class="mt-2 w-full text-sm">
+						<thead>
+							<tr
+								class="border-surface-line text-ink-faint border-b text-left text-[11px] tracking-wide uppercase"
+							>
+								{#each detailCols as col (col)}
+									<th class="py-2 pr-3 font-semibold">{DETAIL_LABELS[col] ?? col}</th>
+								{/each}
+							</tr>
+						</thead>
+						<tbody>
+							{#each detailRows as d, i (i)}
+								<tr class="border-surface-line/70 border-b align-top">
+									{#each detailCols as col (col)}
+										<td class="text-ink py-2 pr-3">{d[col]}</td>
+									{/each}
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
 			{/if}
 
 			{#if programProjects.length}

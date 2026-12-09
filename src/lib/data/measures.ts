@@ -16,7 +16,7 @@
  * RTP, Let and 10-Year project lists overlap the TIP, so adding them double-counts.
  */
 
-export type Unit = 'usd' | 'count' | 'lbs' | 'miles';
+export type Unit = 'usd' | 'count' | 'lbs' | 'miles' | 'tons';
 export type Role = 'funding' | 'people' | 'planned' | 'activity' | 'reference';
 
 export type CategoryId =
@@ -52,6 +52,8 @@ export interface Measure {
 	role: Role;
 	/** PocketBase numeric field this measure sums. */
 	field: string;
+	/** Additional fields on the same (sub)table, summed together with `field` into this one measure. */
+	extraFields?: string[];
 	/**
 	 * Subtable (relation) the field lives on, e.g. "tip" on 36_transportation_improvement_plan.
 	 * Omitted when the field sits directly on the program's own collection.
@@ -90,6 +92,25 @@ export interface Program {
 	 *   active every year the record is open, by from_date/to_date overlap (watershed plans)
 	 */
 	yearRule?: 'start' | 'sepAug' | 'active';
+	/**
+	 * For a program whose only measures are bare "*" counts on its own collection (no `sub`):
+	 * count distinct values of this field (or combination of fields) instead of rows. Use when
+	 * the same real-world record is re-filed once per jurisdiction it touches, so a row count
+	 * overstates how many distinct things there are.
+	 */
+	distinctBy?: string | string[];
+	/**
+	 * Fields to list, one row per distinct `distinctBy` value, in `AreaRow.details[programId]` —
+	 * for a program better shown as a table (e.g. award name/category) than a summed figure.
+	 * Requires `distinctBy`.
+	 */
+	detailFields?: string[];
+	/**
+	 * Explicit ids of the two measures a card leads with. Overrides the automatic "which of
+	 * these has a figure" ranking in Portfolio.svelte's `face()` — use this when a program has
+	 * a fixed pair of headline figures regardless of which happen to be reported.
+	 */
+	headline?: [string, string];
 	measures: Measure[];
 }
 
@@ -103,6 +124,7 @@ export const PROGRAMS: Program[] = [
 		summary: 'Short-range program of funded road, transit and active-transportation projects.',
 		table: '36_transportation_improvement_plan',
 		snapshotSubs: ['tip', 'let'],
+		headline: ['tip_usd', 'let_usd'],
 		measures: [
 			{
 				id: 'tip_usd',
@@ -279,12 +301,50 @@ export const PROGRAMS: Program[] = [
 				field: 'traffic_incident'
 			},
 			{
-				id: 'tng_traffic_control',
-				label: 'Traffic-control services',
+				id: 'tng_charge',
+				label: 'Towing charges',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'tng',
+				field: 'towing_charge',
+				note: 'Fees charged for paid tows — not H-GAC funding, not added to totals'
+			},
+			{
+				id: 'tng_charge_free',
+				label: 'Towing charges waived',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'tng',
+				field: 'towing_charge_free',
+				note: 'Value of free tows provided — not H-GAC funding, not added to totals'
+			},
+			{
+				id: 'map_total_services',
+				label: 'MAP — Total services provided',
 				unit: 'count',
 				role: 'activity',
 				sub: 'map',
-				field: 'traffic_control'
+				field: 'debris',
+				extraFields: [
+					'abandoned_vehicles',
+					'gone_on_arrival',
+					'information_assistance',
+					'law_enforcement',
+					'mechanical',
+					'medical_fire',
+					'towing_services',
+					'traffic_control'
+				],
+				note: 'Motorist Assistance Program (MAP) — every service type combined'
+			},
+			{
+				id: 'tng_traffic_control',
+				label: 'MAP — Traffic-control services',
+				unit: 'count',
+				role: 'activity',
+				sub: 'map',
+				field: 'traffic_control',
+				note: 'Motorist Assistance Program, not Tow and Go'
 			}
 		]
 	},
@@ -338,13 +398,14 @@ export const PROGRAMS: Program[] = [
 		icon: 'Leaf',
 		summary: 'Cleaner fleets that reduce emissions and improve regional air quality.',
 		table: '37_clean_vehicles',
+		headline: ['cv_emissions', 'cv_monitored'],
 		measures: [
 			{
-				id: 'cv_funding',
-				label: 'Clean vehicle funding',
-				unit: 'usd',
-				role: 'funding',
-				field: 'funding_dollars'
+				id: 'cv_emissions',
+				label: 'Emissions reduction',
+				unit: 'tons',
+				role: 'activity',
+				field: 'emissions_reduction'
 			},
 			{
 				id: 'cv_monitored',
@@ -375,11 +436,11 @@ export const PROGRAMS: Program[] = [
 		measures: [
 			{
 				id: 'crp_cost',
-				label: 'Monitoring cost',
+				label: 'Monitoring funding provided',
 				unit: 'usd',
 				role: 'funding',
 				sub: 'clean_rivers_program',
-				field: 'monitoring_event_cost'
+				field: 'monitoring_event_cost_hgac'
 			},
 			{
 				id: 'crp_events',
@@ -399,12 +460,22 @@ export const PROGRAMS: Program[] = [
 				field: 'monitoring_sites'
 			},
 			{
-				id: 'tst_reached',
-				label: 'Stream Team stakeholders reached',
-				unit: 'count',
-				role: 'people',
-				sub: 'texas_stream_team',
-				field: 'stakeholders_reached'
+				id: 'crp_total_cost',
+				label: 'Total monitoring costs',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'clean_rivers_program',
+				field: 'monitoring_event_cost',
+				note: 'Includes H-GAC funding and in-kind support — not added to totals'
+			},
+			{
+				id: 'crp_inkind_cost',
+				label: 'In-kind monitoring cost',
+				unit: 'usd',
+				role: 'reference',
+				sub: 'clean_rivers_program',
+				field: 'monitoring_event_cost_inkind',
+				note: 'Overlaps total monitoring costs — not added to totals'
 			}
 		]
 	},
@@ -416,14 +487,6 @@ export const PROGRAMS: Program[] = [
 		summary: 'On-site sewage facility (OSSF) inventory supporting water quality.',
 		table: '03_wqmp',
 		measures: [
-			{
-				id: 'sep_cost',
-				label: 'Septic completion cost',
-				unit: 'usd',
-				role: 'funding',
-				sub: 'septic',
-				field: 'sep_complete_cost'
-			},
 			{
 				id: 'ossf_permitted',
 				label: 'Permitted OSSF systems',
@@ -439,14 +502,6 @@ export const PROGRAMS: Program[] = [
 				role: 'activity',
 				sub: 'ossf',
 				field: 'unpermitted_ossf'
-			},
-			{
-				id: 'wwtf_count',
-				label: 'Wastewater treatment facilities',
-				unit: 'count',
-				role: 'activity',
-				sub: 'wwtf',
-				field: 'wwtf_count'
 			}
 		]
 	},
@@ -464,6 +519,22 @@ export const PROGRAMS: Program[] = [
 				unit: 'count',
 				role: 'people',
 				field: 'tot_volunteer_count'
+			},
+			{
+				id: 'tb_vol_under_18',
+				label: 'Volunteers under 18',
+				unit: 'count',
+				role: 'reference',
+				field: 'vol_under_18',
+				note: 'Overlaps total volunteers — not added to totals'
+			},
+			{
+				id: 'tb_vol_scouts',
+				label: 'Scout volunteers',
+				unit: 'count',
+				role: 'reference',
+				field: 'vol_scouts',
+				note: 'Overlaps total volunteers — not added to totals'
 			},
 			{
 				id: 'tb_trash_lbs',
@@ -490,6 +561,12 @@ export const PROGRAMS: Program[] = [
 		summary: 'Watershed protection plans developed with local partners.',
 		table: '07_watershed_based_planning',
 		yearRule: 'active',
+		/**
+		 * Each plan is re-filed once per jurisdiction it touches (one real plan can hang off
+		 * dozens of city/county rows), so a bare row count wildly overstates "plans active" —
+		 * count distinct `plan_name` values instead.
+		 */
+		distinctBy: 'plan_name',
 		measures: [
 			{ id: 'ws_plans', label: 'Plans active in year', unit: 'count', role: 'activity', field: '*' }
 		]
@@ -501,6 +578,12 @@ export const PROGRAMS: Program[] = [
 		icon: 'Award',
 		summary: 'Recognizing excellence in local water projects.',
 		table: '13_water_innovation',
+		/**
+		 * Each award is re-filed once per jurisdiction it recognizes (e.g. a multi-city program
+		 * award), so a bare row count overstates the number of awards actually given.
+		 */
+		distinctBy: ['project_name', 'category', 'award', 'from_date'],
+		detailFields: ['project_name', 'category', 'award'],
 		measures: [{ id: 'wi_awards', label: 'Awards', unit: 'count', role: 'activity', field: '*' }]
 	},
 	{
@@ -816,6 +899,7 @@ export const PROGRAMS: Program[] = [
 		icon: 'CloudLightning',
 		summary: 'Technical assistance for local hazard mitigation plans.',
 		table: '11_hazard_mitigation',
+		headline: ['hm_plans_total', 'hm_ta'],
 		measures: [
 			{
 				id: 'hm_ta',
@@ -824,6 +908,16 @@ export const PROGRAMS: Program[] = [
 				role: 'activity',
 				sub: 'assistance',
 				field: 'tech_assistance'
+			},
+			{
+				id: 'hm_plans_total',
+				label: 'Plans',
+				unit: 'count',
+				role: 'activity',
+				sub: 'plans',
+				field: 'legacy',
+				extraFields: ['approved', 'in_progress'],
+				note: 'Legacy, approved and in-progress plans'
 			},
 			{
 				id: 'hm_approved',
@@ -1340,6 +1434,8 @@ export function sourceTables(programs: Program[] = PROGRAMS) {
 		snapshotSubs: p.snapshotSubs ?? [],
 		noDates: p.noDates ?? false,
 		yearRule: p.yearRule ?? 'start',
+		distinctBy: p.distinctBy,
+		detailFields: p.detailFields,
 		measures: p.measures,
 		programId: p.id
 	}));

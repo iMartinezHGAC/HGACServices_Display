@@ -14,17 +14,21 @@ export function compact(n: number, unit: Unit = 'count'): string {
 	if (abs >= 1e9) s = (n / 1e9).toFixed(abs >= 1e10 ? 1 : 2) + 'B';
 	else if (abs >= 1e6) s = (n / 1e6).toFixed(abs >= 1e7 ? 1 : 2) + 'M';
 	else if (abs >= 1e4) s = (n / 1e3).toFixed(abs >= 1e5 ? 0 : 1) + 'K';
-	else s = n.toLocaleString('en-US', { maximumFractionDigits: unit === 'miles' ? 1 : 0 });
-	const suf = unit === 'lbs' ? ' lbs' : unit === 'miles' ? ' mi' : '';
+	else
+		s = n.toLocaleString('en-US', {
+			maximumFractionDigits: unit === 'miles' || unit === 'tons' ? 1 : 0
+		});
+	const suf = unit === 'lbs' ? ' lbs' : unit === 'miles' ? ' mi' : unit === 'tons' ? ' tons' : '';
 	return pre + s + suf;
 }
 
 /** Full display form with thousands separators, for tooltips and exports. */
 export function full(n: number, unit: Unit = 'count'): string {
-	const s = n.toLocaleString('en-US', { maximumFractionDigits: unit === 'miles' ? 1 : 0 });
-	return (
-		(unit === 'usd' ? '$' : '') + s + (unit === 'lbs' ? ' lbs' : unit === 'miles' ? ' mi' : '')
-	);
+	const s = n.toLocaleString('en-US', {
+		maximumFractionDigits: unit === 'miles' || unit === 'tons' ? 1 : 0
+	});
+	const suf = unit === 'lbs' ? ' lbs' : unit === 'miles' ? ' mi' : unit === 'tons' ? ' tons' : '';
+	return (unit === 'usd' ? '$' : '') + s + suf;
 }
 
 /** Percent change, or null when there is no comparable prior value. */

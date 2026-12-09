@@ -103,26 +103,51 @@ function accumulate(into: Record<string, number>, measures: Measure[], row: Row,
 	for (const m of measures) {
 		if ((m.sub ?? undefined) !== sub) continue;
 		// "*" counts records rather than summing a field (e.g. "TIP projects").
-		into[m.id] = (into[m.id] ?? 0) + (m.field === '*' ? 1 : num(row[m.field]));
+		const base = m.field === '*' ? 1 : num(row[m.field]);
+		const extra = (m.extraFields ?? []).reduce((s, f) => s + num(row[f]), 0);
+		into[m.id] = (into[m.id] ?? 0) + base + extra;
 	}
 }
 
-/**
- * Content fingerprint for a record on a table with no subtables (`spec.subs.length === 0`).
- *
- * Several of these tables file the same real-world activity once per jurisdiction it touches
- * — a county row and a region row are two distinct PocketBase records (different `id`s, no
- * shared relation), not one record linked to several parents. `from_date` plus every summed
- * field is the only thing that identifies "this is the same filing" across those copies; there
- * is no shared key in the data (`source_jurisdiction` is never populated).
- */
-function recordSignature(measures: Measure[], row: Row): string {
-	const parts = [str(row.from_date)];
+/** The value (or joined values) `spec.distinctBy` names on this record. */
+function distinctKey(row: Row, distinctBy: string | string[]): string {
+	return Array.isArray(distinctBy)
+		? distinctBy.map((f) => str(row[f])).join('\u0001')
+		: str(row[distinctBy]);
+}
+
+/** Records one more distinct-key sighting for every bare "*" measure, for `spec.distinctBy`. */
+function markDistinct(
+	seen: Map<string, Map<string, Set<string>>>,
+	rowKey: string,
+	measures: Measure[],
+	key: string
+) {
+	const perMeasure = seen.get(rowKey) ?? new Map<string, Set<string>>();
+	seen.set(rowKey, perMeasure);
 	for (const m of measures) {
-		if (m.sub !== undefined) continue;
-		parts.push(m.field === '*' ? '' : String(num(row[m.field])));
+		if (m.sub !== undefined || m.field !== '*') continue;
+		const values = perMeasure.get(m.id) ?? new Set<string>();
+		perMeasure.set(m.id, values);
+		values.add(key);
 	}
-	return parts.join('\u0001');
+}
+
+/** Adds one detail row to `rowKey`'s list for `programId`, the first time `key` is seen there. */
+function captureDetail(
+	details: Map<string, Map<string, { seen: Set<string>; rows: Record<string, string>[] }>>,
+	rowKey: string,
+	programId: string,
+	key: string,
+	detail: Record<string, string>
+) {
+	const perProgram = details.get(rowKey) ?? new Map();
+	details.set(rowKey, perProgram);
+	const bucket = perProgram.get(programId) ?? { seen: new Set<string>(), rows: [] };
+	perProgram.set(programId, bucket);
+	if (bucket.seen.has(key)) return;
+	bucket.seen.add(key);
+	bucket.rows.push(detail);
 }
 
 /**
@@ -266,31 +291,26 @@ async function aggregate({
 	const tablesByArea = new Map<string, Set<string>>();
 	const total = emptyRow('__total__', '', 'Total');
 	const seen = new Set<string>();
+	const distinctSeen = new Map<string, Map<string, Set<string>>>();
+	const details = new Map<string, Map<string, { seen: Set<string>; rows: Record<string, string>[] }>>();
 	let undated = 0;
 
 	for (const { spec, records } of results) {
 		const yearOf = (row: Row) => (year === 'all' ? true : inYear(row, year, spec.yearRule));
 
-		// Every in-year county-tier signature for this table, so a region-tier row that is a
-		// duplicate filing of one of them (same date, same summed values) can be told apart
-		// from a region-only filing that has no county twin. Built once per table, not per
-		// record, since it doesn't depend on which record is currently being visited.
-		//
-		// Skipped when every measure is a bare "*" count: `from_date` would then be the whole
-		// signature, and distinct real records (e.g. one plan per county, all opened on the
-		// same program-cycle date) legitimately share a date — collapsing those would undercount
-		// instead of fixing the overcount.
-		const canDedupeByContent = spec.measures.some((m) => m.field !== '*');
-		const countySignatures = new Set<string>();
-		if (!spec.subs.length && canDedupeByContent) {
-			for (const rec of records) {
-				const juris = rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined;
-				if (!juris?.jurisdiction_id?.startsWith('CNTY_')) continue;
-				const v = spec.noDates ? true : yearOf(rec);
-				if (v !== true) continue;
-				countySignatures.add(recordSignature(spec.measures, rec));
-			}
-		}
+		// Some tables are GIS spatial-joined to every jurisdiction a record touches, including a
+		// dedicated region-wide row (jurisdiction = REGION) — for those, that row alone is the
+		// regional figure, and every county/city copy is the same underlying record re-tagged,
+		// not additional activity. A table never GIS-joined has no such row — it is filed
+		// directly, county by county or city by city, with no automatic duplication — so the
+		// regional figure there is the sum of every row, across every jurisdiction type.
+		const hasRegionRow =
+			!spec.subs.length &&
+			records.some(
+				(rec) =>
+					(rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined)
+						?.jurisdiction_id === REGION
+			);
 
 		for (const rec of records) {
 			const juris = rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined;
@@ -309,17 +329,25 @@ async function aggregate({
 			if (!spec.subs.length) {
 				const v = spec.noDates ? true : yearOf(rec);
 				if (v === 'undated') undated++;
-				if (v === true) {
+				// Counts toward the region total unless this table has its own dedicated region
+				// row and this particular record isn't it (see `hasRegionRow` above).
+				const includeInTotal = !hasRegionRow || juris?.jurisdiction_id === REGION;
+				if (v === true && spec.distinctBy) {
+					// The same real-world record is re-filed once per jurisdiction it touches, so
+					// a row count overstates it — track distinct key values seen per area and for
+					// the total instead, and convert those to counts once every record is visited.
+					const key = distinctKey(rec, spec.distinctBy);
+					if (row) markDistinct(distinctSeen, row.key, spec.measures, key);
+					if (includeInTotal) markDistinct(distinctSeen, total.key, spec.measures, key);
+					if (spec.detailFields) {
+						const detail = Object.fromEntries(spec.detailFields.map((f) => [f, str(rec[f])]));
+						if (row) captureDetail(details, row.key, spec.programId, key, detail);
+						if (includeInTotal) captureDetail(details, total.key, spec.programId, key, detail);
+					}
+				} else if (v === true) {
 					if (row) accumulate(row.measures, spec.measures, rec, undefined);
-					// A region-tier row whose content matches an in-year county row is the same
-					// filing re-tagged to the region, not additional activity — counting both
-					// in the total would double it (see recordSignature doc comment above).
-					const isRegionDuplicate =
-						canDedupeByContent &&
-						juris?.jurisdiction_id === REGION &&
-						countySignatures.has(recordSignature(spec.measures, rec));
 					const k = `${spec.table}|${str(rec.id)}`;
-					if (!seen.has(k) && !isRegionDuplicate) {
+					if (!seen.has(k) && includeInTotal) {
 						seen.add(k);
 						accumulate(total.measures, spec.measures, rec, undefined);
 					}
@@ -346,6 +374,20 @@ async function aggregate({
 				}
 			}
 		}
+	}
+
+	// Distinct-count measures were tracked as sets throughout the loop above; write their sizes
+	// in as the actual counts before totals (funding/people/etc.) are rolled up.
+	for (const [rowKey, perMeasure] of distinctSeen) {
+		const target = rowKey === total.key ? total : rows.get(rowKey);
+		if (!target) continue;
+		for (const [measureId, values] of perMeasure) target.measures[measureId] = values.size;
+	}
+	for (const [rowKey, perProgram] of details) {
+		const target = rowKey === total.key ? total : rows.get(rowKey);
+		if (!target) continue;
+		target.details = target.details ?? {};
+		for (const [programId, bucket] of perProgram) target.details[programId] = bucket.rows;
 	}
 
 	for (const row of rows.values()) finalize(row, programs);
@@ -513,13 +555,16 @@ export async function getMetrics(
 	const programs = program === 'all' ? PROGRAMS : PROGRAMS.filter((p) => p.id === program);
 	const areas = await getAreas(pb);
 
+	// Unfiltered: the regional total needs every jurisdiction type a table might use (county,
+	// city, school district, PSAP, ...), not just counties — see `hasRegionRow` in aggregate().
+	// `areas` stays county+region only, since that's all the "Counties" display itself needs;
+	// a record tagged to some other jurisdiction type still counts toward `total`, it just has
+	// no area row of its own here.
 	const counties = await cached(`counties|${year}|${program}`, () =>
 		aggregate({
 			pb,
 			programs,
 			year,
-			prefixes: ['CNTY'],
-			keys: [REGION],
 			areas: areas.filter(
 				(a) => a.jurisdiction_id.startsWith('CNTY_') || a.jurisdiction_id === REGION
 			)
