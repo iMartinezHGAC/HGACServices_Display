@@ -435,19 +435,6 @@
 				</div>
 			{/if}
 
-			{#if scopeId}
-				<!-- The legacy per-jurisdiction tab for this service area, which carries the
-				     record-level detail behind these figures. -->
-				<a
-					href="/{scopeId}/{CATEGORIES[p.category].tab}"
-					onclick={() => onLegacyLink?.()}
-					class="text-hgac-blue mt-5 inline-flex items-center gap-1.5 text-sm font-medium hover:underline"
-				>
-					Open {CATEGORIES[p.category].name} for {scopeName}
-					<ExternalLink size={13} />
-				</a>
-			{/if}
-
 			<p class="text-ink-faint mt-4 text-[11.5px]">
 				Source: H-GAC program records in the Services Dashboard, counted once per record for this
 				area.
