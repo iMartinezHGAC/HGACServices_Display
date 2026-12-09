@@ -432,14 +432,63 @@ async function aggregate({
 const TTL_MS = 5 * 60 * 1000;
 const cache = new Map<string, { at: number; data: unknown }>();
 
-function cached<T>(key: string, build: () => Promise<T>): Promise<T> {
+/**
+ * Cloudflare's per-colo HTTP cache (`caches.open`), shared across every request that lands on
+ * the same datacenter — unlike the in-memory `cache` above, it survives between Worker
+ * invocations. Traffic here is all Houston-area, so one colo covers the real audience: the
+ * worst case is one visitor per colo paying the full query cost once per TTL window, not once
+ * per request. Resolved lazily and cached as `null` wherever it's unavailable (local `vite dev`,
+ * or any environment without it), so a miss here just falls back to recomputing as before.
+ */
+let edgeCache: Promise<Cache | null> | undefined;
+function getEdgeCache(): Promise<Cache | null> {
+	return (edgeCache ??= (async () => {
+		try {
+			return await caches.open('hgac-metrics');
+		} catch {
+			return null;
+		}
+	})());
+}
+
+/** Keys the in-memory cache by its own string; the edge cache needs a `Request` to match on. */
+function edgeCacheKey(key: string): Request {
+	return new Request(`https://hgac-metrics.internal/${encodeURIComponent(key)}`);
+}
+
+async function cached<T>(key: string, build: () => Promise<T>): Promise<T> {
 	const hit = cache.get(key);
-	if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.data as T);
-	return build().then((data) => {
-		cache.set(key, { at: Date.now(), data });
-		if (cache.size > 40) cache.delete(cache.keys().next().value as string);
-		return data;
-	});
+	if (hit && Date.now() - hit.at < TTL_MS) return hit.data as T;
+
+	const edge = await getEdgeCache();
+	if (edge) {
+		try {
+			const res = await edge.match(edgeCacheKey(key));
+			if (res) {
+				const data = (await res.json()) as T;
+				cache.set(key, { at: Date.now(), data });
+				return data;
+			}
+		} catch (err) {
+			console.error(`metrics: edge cache read failed for ${key}`, err);
+		}
+	}
+
+	const data = await build();
+	cache.set(key, { at: Date.now(), data });
+	if (cache.size > 40) cache.delete(cache.keys().next().value as string);
+	if (edge) {
+		const res = new Response(JSON.stringify(data), {
+			headers: {
+				'cache-control': `max-age=${TTL_MS / 1000}`,
+				'content-type': 'application/json'
+			}
+		});
+		await edge.put(edgeCacheKey(key), res).catch((err) => {
+			console.error(`metrics: edge cache write failed for ${key}`, err);
+		});
+	}
+	return data;
 }
 
 type WeightedRow = Row & { _estimated?: boolean };
