@@ -298,23 +298,27 @@ async function aggregate({
 	for (const { spec, records } of results) {
 		const yearOf = (row: Row) => (year === 'all' ? true : inYear(row, year, spec.yearRule));
 
-		// Some tables are GIS spatial-joined to every jurisdiction a record touches, including a
-		// dedicated region-wide row (jurisdiction = REGION) — for those, that row alone is the
-		// regional figure, and every county/city copy is the same underlying record re-tagged,
-		// not additional activity. A table never GIS-joined has no such row — it is filed
-		// directly, county by county or city by city, with no automatic duplication — so the
-		// regional figure there is the sum of every row, across every jurisdiction type.
-		const hasRegionRow =
-			!spec.subs.length &&
-			records.some(
-				(rec) =>
-					(rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined)
-						?.jurisdiction_id === REGION
-			);
+		// Some tables are GIS spatial-joined to every jurisdiction type a record touches — not
+		// just counties and cities, but council districts, school districts, precincts and the
+		// like — including a dedicated region-wide row (jurisdiction = REGION). For those, that
+		// row alone is the regional figure: every other jurisdiction's copy is the same
+		// underlying activity re-tagged under a different boundary layer, not additional
+		// activity, and that holds whether the program's measures live on the record itself or
+		// on its subtable rows. A table never GIS-joined has no such row — it is filed directly,
+		// county by county or city by city, with no automatic duplication — so the regional
+		// figure there is the sum of every row, across every jurisdiction type.
+		const hasRegionRow = records.some(
+			(rec) =>
+				(rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined)
+					?.jurisdiction_id === REGION
+		);
 
 		for (const rec of records) {
 			const juris = rec.expand?.jurisdiction as { jurisdiction_id?: string } | undefined;
 			const row = juris?.jurisdiction_id ? rows.get(juris.jurisdiction_id) : undefined;
+			// Counts toward the region total unless this table has its own dedicated region row
+			// and this particular record isn't it (see `hasRegionRow` above).
+			const includeInTotal = !hasRegionRow || juris?.jurisdiction_id === REGION;
 
 			// Remember that this table filed something for the area, even if the record falls
 			// outside the selected year. The weighted fallback must only fill a real gap.
@@ -329,9 +333,6 @@ async function aggregate({
 			if (!spec.subs.length) {
 				const v = spec.noDates ? true : yearOf(rec);
 				if (v === 'undated') undated++;
-				// Counts toward the region total unless this table has its own dedicated region
-				// row and this particular record isn't it (see `hasRegionRow` above).
-				const includeInTotal = !hasRegionRow || juris?.jurisdiction_id === REGION;
 				if (v === true && spec.distinctBy) {
 					// The same real-world record is re-filed once per jurisdiction it touches, so
 					// a row count overstates it — track distinct key values seen per area and for
@@ -367,6 +368,7 @@ async function aggregate({
 					if (v === 'undated') undated++;
 					if (v !== true) continue;
 					if (row) accumulate(row.measures, spec.measures, subRow, sub);
+					if (!includeInTotal) continue;
 					const k = `${spec.table}.${sub}|${str(subRow.id)}`;
 					if (seen.has(k)) continue;
 					seen.add(k);

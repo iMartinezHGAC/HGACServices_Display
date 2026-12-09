@@ -310,15 +310,6 @@ export const PROGRAMS: Program[] = [
 				note: 'Fees charged for paid tows — not H-GAC funding, not added to totals'
 			},
 			{
-				id: 'tng_charge_free',
-				label: 'Towing charges waived',
-				unit: 'usd',
-				role: 'reference',
-				sub: 'tng',
-				field: 'towing_charge_free',
-				note: 'Value of free tows provided — not H-GAC funding, not added to totals'
-			},
-			{
 				id: 'map_total_services',
 				label: 'MAP — Total services provided',
 				unit: 'count',
@@ -336,15 +327,6 @@ export const PROGRAMS: Program[] = [
 					'traffic_control'
 				],
 				note: 'Motorist Assistance Program (MAP) — every service type combined'
-			},
-			{
-				id: 'tng_traffic_control',
-				label: 'MAP — Traffic-control services',
-				unit: 'count',
-				role: 'activity',
-				sub: 'map',
-				field: 'traffic_control',
-				note: 'Motorist Assistance Program, not Tow and Go'
 			}
 		]
 	},
